@@ -1,0 +1,178 @@
+{
+  "format_version": "1.0",
+  "source": "pc",
+  "device_id": "pc2",
+  "step_s": 1,
+  "admin_rights": null,
+  "device": {
+    "model": "GIGABYTE G6 MF",
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+  },
+  "fields_available": [
+    "cpu_temp_c",
+    "cpu_temp_max_c",
+    "cpu_util_pct",
+    "mem_used_pct",
+    "gpu_temp_c",
+    "gpu_power_w",
+    "gpu_util_pct",
+    "gpu_clock_mhz",
+    "cpu_power_w",
+    "cpu_freq_mhz",
+    "cpu_throttle_cnt"
+  ],
+  "thresholds": {
+    "cpu_crit_c": null,
+    "cpu_warn_c": null,
+    "gpu_crit_c": null,
+    "gpu_warn_c": null,
+    "gpu_power_limit_w": 60.0
+  },
+  "conditions": {
+    "source_timezone": "Asia/Yekaterinburg",
+    "imported_from_third_party": true
+  },
+  "stages": [],
+  "recorder": {
+    "name": "telemetry_importer",
+    "version": "1.0.0",
+    "mode": "import",
+    "third_party_tool": "HWiNFO64",
+    "third_party_version": "8.16-5600",
+    "adapter": "hwinfo",
+    "enriched_from": null
+  },
+  "import_summary": {
+    "input_file": "hwinfo64_pc2_win.csv",
+    "encoding": "cp1252",
+    "delimiter": ",",
+    "rows_written": 65,
+    "sanitized_cells": {},
+    "mappings": [
+      {
+        "target_field": "cpu_temp_c",
+        "source_columns": [
+          "Core #0 [°C]",
+          "Core #1 [°C]",
+          "Core #2 [°C]",
+          "Core #3 [°C]",
+          "Core #4 [°C]",
+          "Core #5 [°C]",
+          "Core #6 [°C]",
+          "Core #7 [°C]",
+          "Core #8 [°C]",
+          "Core #9 [°C]",
+          "Core #10 [°C]",
+          "Core #11 [°C]"
+        ],
+        "rule": "mean",
+        "unit_conversion": null,
+        "notes": "среднее по 12 ядрам CPU"
+      },
+      {
+        "target_field": "cpu_temp_max_c",
+        "source_columns": [
+          "Core #0 [°C]",
+          "Core #1 [°C]",
+          "Core #2 [°C]",
+          "Core #3 [°C]",
+          "Core #4 [°C]",
+          "Core #5 [°C]",
+          "Core #6 [°C]",
+          "Core #7 [°C]",
+          "Core #8 [°C]",
+          "Core #9 [°C]",
+          "Core #10 [°C]",
+          "Core #11 [°C]"
+        ],
+        "rule": "max",
+        "unit_conversion": null,
+        "notes": "максимум по 12 ядрам CPU"
+      },
+      {
+        "target_field": "cpu_util_pct",
+        "source_columns": [
+          "Total CPU Usage [%]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": ""
+      },
+      {
+        "target_field": "mem_used_pct",
+        "source_columns": [
+          "Physical Memory Used [MB]",
+          "Physical Memory Available [MB]"
+        ],
+        "rule": "100 * used / (used + available)",
+        "unit_conversion": null,
+        "notes": "физическая память Windows (без файлового кэша ОС)"
+      },
+      {
+        "target_field": "gpu_temp_c",
+        "source_columns": [
+          "GPU Temperature [°C]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": "столбец #27"
+      },
+      {
+        "target_field": "gpu_power_w",
+        "source_columns": [
+          "GPU Power [W]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": "столбец #29"
+      },
+      {
+        "target_field": "gpu_util_pct",
+        "source_columns": [
+          "GPU Core Load [%]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": "столбец #30"
+      },
+      {
+        "target_field": "gpu_clock_mhz",
+        "source_columns": [
+          "GPU Clock [MHz]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": "столбец #31"
+      },
+      {
+        "target_field": "cpu_power_w",
+        "source_columns": [
+          "CPU Package Power [W]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": ""
+      },
+      {
+        "target_field": "cpu_freq_mhz",
+        "source_columns": [
+          "Core Clocks (avg) [MHz]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": ""
+      },
+      {
+        "target_field": "cpu_throttle_cnt",
+        "source_columns": [
+          "Core Thermal Throttling [Yes/No]"
+        ],
+        "rule": "bool_flag",
+        "unit_conversion": null,
+        "notes": "HWiNFO отдаёт Yes/No вместо счётчика событий (1 при Yes, 0 при No)"
+      }
+    ],
+    "missing_mandatory_fields": [],
+    "ambiguous_columns": {}
+  }
+}

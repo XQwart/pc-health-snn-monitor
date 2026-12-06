@@ -1,0 +1,175 @@
+{
+  "input_path": "telemetry_importer/examples/raw/hwinfo64_pc2_win.csv",
+  "adapter_name": "hwinfo",
+  "tool_name": "HWiNFO64",
+  "tool_version": "8.16-5600",
+  "device_id": "pc2",
+  "timezone": "Asia/Yekaterinburg",
+  "encoding": "cp1252",
+  "delimiter": ",",
+  "step_s": 1,
+  "raw_rows_read": 65,
+  "rows_written": 65,
+  "rows_skipped_non_data": 2,
+  "rows_skipped_bad_timestamp": 0,
+  "rows_deduplicated_timestamp": 0,
+  "fields_available": [
+    "cpu_temp_c",
+    "cpu_temp_max_c",
+    "cpu_util_pct",
+    "mem_used_pct",
+    "gpu_temp_c",
+    "gpu_power_w",
+    "gpu_util_pct",
+    "gpu_clock_mhz",
+    "cpu_power_w",
+    "cpu_freq_mhz",
+    "cpu_throttle_cnt"
+  ],
+  "missing_mandatory_fields": [],
+  "mappings": [
+    {
+      "target_field": "cpu_temp_c",
+      "source_columns": [
+        "Core #0 [°C]",
+        "Core #1 [°C]",
+        "Core #2 [°C]",
+        "Core #3 [°C]",
+        "Core #4 [°C]",
+        "Core #5 [°C]",
+        "Core #6 [°C]",
+        "Core #7 [°C]",
+        "Core #8 [°C]",
+        "Core #9 [°C]",
+        "Core #10 [°C]",
+        "Core #11 [°C]"
+      ],
+      "rule": "mean",
+      "unit_conversion": null,
+      "notes": "среднее по 12 ядрам CPU"
+    },
+    {
+      "target_field": "cpu_temp_max_c",
+      "source_columns": [
+        "Core #0 [°C]",
+        "Core #1 [°C]",
+        "Core #2 [°C]",
+        "Core #3 [°C]",
+        "Core #4 [°C]",
+        "Core #5 [°C]",
+        "Core #6 [°C]",
+        "Core #7 [°C]",
+        "Core #8 [°C]",
+        "Core #9 [°C]",
+        "Core #10 [°C]",
+        "Core #11 [°C]"
+      ],
+      "rule": "max",
+      "unit_conversion": null,
+      "notes": "максимум по 12 ядрам CPU"
+    },
+    {
+      "target_field": "cpu_util_pct",
+      "source_columns": [
+        "Total CPU Usage [%]"
+      ],
+      "rule": "direct",
+      "unit_conversion": null,
+      "notes": ""
+    },
+    {
+      "target_field": "mem_used_pct",
+      "source_columns": [
+        "Physical Memory Used [MB]",
+        "Physical Memory Available [MB]"
+      ],
+      "rule": "100 * used / (used + available)",
+      "unit_conversion": null,
+      "notes": "физическая память Windows (без файлового кэша ОС)"
+    },
+    {
+      "target_field": "gpu_temp_c",
+      "source_columns": [
+        "GPU Temperature [°C]"
+      ],
+      "rule": "direct",
+      "unit_conversion": null,
+      "notes": "столбец #27"
+    },
+    {
+      "target_field": "gpu_power_w",
+      "source_columns": [
+        "GPU Power [W]"
+      ],
+      "rule": "direct",
+      "unit_conversion": null,
+      "notes": "столбец #29"
+    },
+    {
+      "target_field": "gpu_util_pct",
+      "source_columns": [
+        "GPU Core Load [%]"
+      ],
+      "rule": "direct",
+      "unit_conversion": null,
+      "notes": "столбец #30"
+    },
+    {
+      "target_field": "gpu_clock_mhz",
+      "source_columns": [
+        "GPU Clock [MHz]"
+      ],
+      "rule": "direct",
+      "unit_conversion": null,
+      "notes": "столбец #31"
+    },
+    {
+      "target_field": "cpu_power_w",
+      "source_columns": [
+        "CPU Package Power [W]"
+      ],
+      "rule": "direct",
+      "unit_conversion": null,
+      "notes": ""
+    },
+    {
+      "target_field": "cpu_freq_mhz",
+      "source_columns": [
+        "Core Clocks (avg) [MHz]"
+      ],
+      "rule": "direct",
+      "unit_conversion": null,
+      "notes": ""
+    },
+    {
+      "target_field": "cpu_throttle_cnt",
+      "source_columns": [
+        "Core Thermal Throttling [Yes/No]"
+      ],
+      "rule": "bool_flag",
+      "unit_conversion": null,
+      "notes": "HWiNFO отдаёт Yes/No вместо счётчика событий (1 при Yes, 0 при No)"
+    }
+  ],
+  "dropped_columns_count": 8,
+  "dropped_columns": [
+    "Virtual Memory Commited [MB]",
+    "Virtual Memory Available [MB]",
+    "Virtual Memory Load [%]",
+    "Physical Memory Load [%]",
+    "Core #0 Distance to TjMAX [°C]",
+    "CPU Package [°C]",
+    "GPU Hot Spot Temperature [°C]",
+    "GPU Fan1 [RPM]"
+  ],
+  "ambiguous_columns": {},
+  "sanitized_cells": {},
+  "empty_cells": {
+    "gpu_throttle_reasons": 65
+  },
+  "enriched_from": null,
+  "enriched_matched_rows": 0,
+  "output_csv": "telemetry_importer/examples/converted/hwinfo_win/pc2_20261203_131000.csv",
+  "output_meta": "telemetry_importer/examples/converted/hwinfo_win/pc2_20261203_131000.meta.json",
+  "issues": []
+}

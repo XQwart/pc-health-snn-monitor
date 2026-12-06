@@ -1,0 +1,125 @@
+{
+  "format_version": "1.0",
+  "source": "pc",
+  "device_id": "pc2",
+  "step_s": 1,
+  "admin_rights": null,
+  "device": {
+    "model": "GIGABYTE G6 MF"
+  },
+  "fields_available": [
+    "cpu_temp_c",
+    "cpu_temp_max_c",
+    "cpu_util_pct",
+    "mem_used_pct",
+    "gpu_util_pct"
+  ],
+  "thresholds": {
+    "cpu_crit_c": null,
+    "cpu_warn_c": null,
+    "gpu_crit_c": null,
+    "gpu_warn_c": null
+  },
+  "conditions": {
+    "source_timezone": "Asia/Yekaterinburg",
+    "imported_from_third_party": true
+  },
+  "stages": [],
+  "recorder": {
+    "name": "telemetry_importer",
+    "version": "1.0.0",
+    "mode": "import",
+    "third_party_tool": "Glances",
+    "third_party_version": "4.5.9",
+    "adapter": "glances",
+    "enriched_from": null
+  },
+  "import_summary": {
+    "input_file": "glances_pc2_live.csv",
+    "encoding": "utf-8",
+    "delimiter": ",",
+    "rows_written": 63,
+    "sanitized_cells": {},
+    "mappings": [
+      {
+        "target_field": "cpu_temp_c",
+        "source_columns": [
+          "sensors.Core 0.value",
+          "sensors.Core 4.value",
+          "sensors.Core 8.value",
+          "sensors.Core 12.value",
+          "sensors.Core 16.value",
+          "sensors.Core 17.value",
+          "sensors.Core 18.value",
+          "sensors.Core 19.value",
+          "sensors.Core 20.value",
+          "sensors.Core 21.value",
+          "sensors.Core 22.value",
+          "sensors.Core 23.value"
+        ],
+        "rule": "mean",
+        "unit_conversion": null,
+        "notes": "среднее по 12 датчикам ядер Core N"
+      },
+      {
+        "target_field": "cpu_temp_max_c",
+        "source_columns": [
+          "sensors.Core 0.value",
+          "sensors.Core 4.value",
+          "sensors.Core 8.value",
+          "sensors.Core 12.value",
+          "sensors.Core 16.value",
+          "sensors.Core 17.value",
+          "sensors.Core 18.value",
+          "sensors.Core 19.value",
+          "sensors.Core 20.value",
+          "sensors.Core 21.value",
+          "sensors.Core 22.value",
+          "sensors.Core 23.value"
+        ],
+        "rule": "max",
+        "unit_conversion": null,
+        "notes": "максимум по 12 датчикам ядер Core N"
+      },
+      {
+        "target_field": "cpu_util_pct",
+        "source_columns": [
+          "cpu.idle"
+        ],
+        "rule": "100 - cpu.idle",
+        "unit_conversion": null,
+        "notes": "совпадает по формуле с M100 (100 - cpu_idle) и linux_record.py"
+      },
+      {
+        "target_field": "mem_used_pct",
+        "source_columns": [
+          "mem.free",
+          "mem.total"
+        ],
+        "rule": "100 * (1 - mem.free / mem.total)",
+        "unit_conversion": null,
+        "notes": "совпадает по формуле с M100 и linux_record.py (включая кэш ОС; mem.percent не используется)"
+      },
+      {
+        "target_field": "gpu_temp_c",
+        "source_columns": [
+          "gpu.intel0.temperature"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": "GPU intel0"
+      },
+      {
+        "target_field": "gpu_util_pct",
+        "source_columns": [
+          "gpu.intel0.proc"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": "GPU intel0"
+      }
+    ],
+    "missing_mandatory_fields": [],
+    "ambiguous_columns": {}
+  }
+}

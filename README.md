@@ -1,0 +1,43 @@
+# PC Health SNN Monitor (UrFU x Kaspersky Lab)
+
+Локальная автономная MVP-система мониторинга аппаратного состояния ПК и минутного прогнозирования перегрева CPU на базе спайковой нейронной сети (Kaspersky Neuromorphic Platform, KNP) и классических моделей сравнения. Система работает полностью офлайн (без доступа к интернету и без сторонних сборщиков): интерфейс отдаётся напрямую локальным сервером FastAPI (`StaticFiles`) или любым встроенным HTTP-сервером Python.
+
+## Структура репозитория
+
+| Путь | Назначение |
+| --- | --- |
+| [`unified_format/unified_format.py`](unified_format/unified_format.py) | Единый формат телеметрии v1.0, валидация (`check`) и агрегация секундных записей в минутные (`to_minute`) |
+| [`packages/telemetry_importer/`](packages/telemetry_importer/) | Конвертер логов сторонних программ (HWiNFO64, AIDA64, Glances, nvidia-smi) в единый формат v1.0, документация форматов, реальные примеры логов и автотесты |
+| [`tools/m100_dataset/`](tools/m100_dataset/) | Скрипт сборки выборки Marconi100 (апрель 2022) под общие признаки с ПК (`build_m100_unified.py`) и описание её состава (`sample_composition.md`) |
+| [`tools/recording/`](tools/recording/) | Сборщик телеметрии Linux (`linux_telemetry_inventory_v0.7.0`) и сценарии нагрузочных экспериментов (`task4_recording`) |
+| [`frontend/`](frontend/) | Статический офлайн веб-экран мониторинга (HTML + CSS + Vanilla ES Modules JS) с графиком температуры, журналом событий, демо-режимом, поддержкой ПК без GPU и клиентом FastAPI REST + WebSocket/SSE |
+| [`docs/backend_architecture.md`](docs/backend_architecture.md) | Архитектура локального Python-сервера MVP (FastAPI + `StaticFiles`): структура модулей, контракт REST + WebSocket/SSE маршрутов, интеграция датчиков Linux, конвертера логов, модуля минутных признаков, KNP-сервиса прогноза, модуля определения перегрева и 4 UML-диаграммы (Mermaid) |
+
+## Быстрый старт по модулям
+
+### Конвертер сторонних логов (`packages/telemetry_importer`)
+
+```bash
+cd packages/telemetry_importer
+PYTHONPATH=src:../../unified_format python3 -B -m unittest discover -s tests -v
+```
+
+Подробнее: [`packages/telemetry_importer/README.md`](packages/telemetry_importer/README.md).
+
+### Веб-экран мониторинга (`frontend`)
+
+В рабочем режиме статические файлы из `frontend/` отдаёт локальный FastAPI-сервер на `http://127.0.0.1:8000/` (через `StaticFiles`). Для автономного предпросмотра без запуска бэкенда достаточно одного Python:
+
+```bash
+python3 -m http.server 8080 --directory frontend
+```
+
+Откройте `http://127.0.0.1:8080/` в браузере. Если локальный FastAPI-сервер не запущен, интерфейс автоматически переходит в офлайн демо-режим с переключением сценариев (`Норма`, `Предупреждение`, `Критическое`) и режимом ПК без GPU. Подробнее: [`frontend/README.md`](frontend/README.md).
+
+### Архитектура бэкенда (`docs/backend_architecture.md`)
+
+Полная спецификация локального FastAPI-сервера MVP (`http://127.0.0.1:8000`, префикс `/api/v1` + раздача `frontend/` на `/`), Pydantic v2 DTO, потоковых событий WebSocket/SSE, интеграции датчиков Linux и KNP-сервиса прогноза (`http://127.0.0.1:8001`), а также пошаговый план реализации находятся в [`docs/backend_architecture.md`](docs/backend_architecture.md).
+
+## Правила репозитория
+
+Крупные датасеты (`*.parquet`), архивы (`*.zip`, `*.7z`), бинарные отчёты (`*.docx`), кэши Python (`__pycache__/`, `*.pyc`) и файлы окружения (`.env`) исключены из Git через [`.gitignore`](.gitignore).

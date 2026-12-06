@@ -1,0 +1,101 @@
+{
+  "format_version": "1.0",
+  "source": "pc",
+  "device_id": "pc2",
+  "step_s": 1,
+  "admin_rights": null,
+  "device": {
+    "model": "GIGABYTE G6 MF",
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU"
+  },
+  "fields_available": [
+    "gpu_temp_c",
+    "gpu_power_w",
+    "gpu_util_pct",
+    "gpu_clock_mhz",
+    "gpu_throttle_reasons"
+  ],
+  "thresholds": {
+    "cpu_crit_c": null,
+    "cpu_warn_c": null,
+    "gpu_crit_c": null,
+    "gpu_warn_c": null,
+    "gpu_power_limit_w": 60.0
+  },
+  "conditions": {
+    "source_timezone": "Asia/Yekaterinburg",
+    "imported_from_third_party": true
+  },
+  "stages": [],
+  "recorder": {
+    "name": "telemetry_importer",
+    "version": "1.0.0",
+    "mode": "import",
+    "third_party_tool": "NVIDIA-SMI",
+    "third_party_version": "620.73.04",
+    "adapter": "nvidia_smi",
+    "enriched_from": null
+  },
+  "import_summary": {
+    "input_file": "nvidia_smi_pc2_live.csv",
+    "encoding": "utf-8",
+    "delimiter": ",",
+    "rows_written": 63,
+    "sanitized_cells": {
+      "gpu_power_w": 1
+    },
+    "mappings": [
+      {
+        "target_field": "gpu_temp_c",
+        "source_columns": [
+          "temperature.gpu"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": ""
+      },
+      {
+        "target_field": "gpu_power_w",
+        "source_columns": [
+          "power.draw [W]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": ""
+      },
+      {
+        "target_field": "gpu_util_pct",
+        "source_columns": [
+          "utilization.gpu [%]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": ""
+      },
+      {
+        "target_field": "gpu_clock_mhz",
+        "source_columns": [
+          "clocks.current.sm [MHz]"
+        ],
+        "rule": "direct",
+        "unit_conversion": null,
+        "notes": ""
+      },
+      {
+        "target_field": "gpu_throttle_reasons",
+        "source_columns": [
+          "clocks_event_reasons.active"
+        ],
+        "rule": "hex_bitmask",
+        "unit_conversion": null,
+        "notes": "битовая маска NVML ClocksEventReasons"
+      }
+    ],
+    "missing_mandatory_fields": [
+      "cpu_temp_c",
+      "cpu_util_pct",
+      "mem_used_pct"
+    ],
+    "ambiguous_columns": {}
+  }
+}

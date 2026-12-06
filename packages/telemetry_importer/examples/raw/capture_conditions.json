@@ -1,0 +1,75 @@
+{
+  "timezone": "Asia/Yekaterinburg",
+  "utc_offset": "+05:00",
+  "device": {
+    "device_id": "pc2",
+    "model": "GIGABYTE G6 MF",
+    "cpu": "13th Gen Intel Core i5-13500H (12 cores / 16 threads)",
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU (power limit 60 W)",
+    "ram_gb": 16,
+    "environments": [
+      {
+        "os": "Windows 11 Pro 24H2 (26100)",
+        "tools": ["HWiNFO64", "AIDA64 Extreme"]
+      },
+      {
+        "os": "CachyOS Linux (kernel 7.3.6-3-cachyos)",
+        "tools": ["Glances", "NVIDIA-SMI"]
+      }
+    ]
+  },
+  "recordings": [
+    {
+      "file": "hwinfo64_pc2_win.csv",
+      "tool": "HWiNFO64",
+      "version": "8.16-5600",
+      "os": "Windows 11 Pro 24H2",
+      "captured_at_local": "2026-12-03T18:10:00+05:00",
+      "mode": "Sensors-only -> Logging Start (Global Polling Period 1000 ms)",
+      "step_s": 1,
+      "duration_s": 65,
+      "columns": 32,
+      "encoding": "cp1252",
+      "delimiter": ","
+    },
+    {
+      "file": "aida64_pc2_win.csv",
+      "tool": "AIDA64 Extreme",
+      "version": "7.40.7100",
+      "os": "Windows 11 Pro 24H2",
+      "captured_at_local": "2026-12-03T18:15:00+05:00",
+      "mode": "Preferences -> Hardware Monitoring -> Logging -> CSV (Update Frequency 1 s)",
+      "step_s": 1,
+      "duration_s": 65,
+      "columns": 28,
+      "encoding": "utf-8-sig",
+      "delimiter": ","
+    },
+    {
+      "file": "glances_pc2_live.csv",
+      "tool": "Glances",
+      "version": "4.5.9 (psutil 7.2.2)",
+      "os": "CachyOS Linux (7.3.6-3-cachyos)",
+      "captured_at_local": "2026-12-03T01:45:16+05:00",
+      "command": "glances --export csv --export-csv-file glances_pc2_live.csv -t 1 --disable-webui --quiet",
+      "step_s": 1,
+      "duration_s": 63,
+      "columns": 774,
+      "encoding": "utf-8",
+      "delimiter": ","
+    },
+    {
+      "file": "nvidia_smi_pc2_live.csv",
+      "tool": "NVIDIA-SMI",
+      "version": "620.73.04 (NVML 620.73, CUDA 13.5)",
+      "os": "CachyOS Linux (7.3.6-3-cachyos)",
+      "captured_at_local": "2026-12-03T01:45:15+05:00",
+      "command": "nvidia-smi --query-gpu=timestamp,name,temperature.gpu,power.draw,power.limit,utilization.gpu,clocks.current.sm,clocks_event_reasons.active --format=csv -l 1",
+      "step_s": 1,
+      "duration_s": 63,
+      "columns": 8,
+      "encoding": "utf-8",
+      "delimiter": ","
+    }
+  ]
+}

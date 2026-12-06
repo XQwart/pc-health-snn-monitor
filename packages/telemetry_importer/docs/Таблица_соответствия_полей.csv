@@ -1,0 +1,14 @@
+unified_field,unit,group,hwinfo64_csv,aida64_csv,glances_csv,nvidia_smi_csv,notes
+timestamp,UTC ISO-8601,service,Date + Time (DD.M.YYYY + HH:MM:SS.mmm -> UTC),Date + Time или Date/Time (локаль Windows -> UTC),timestamp (локальное время -> UTC),timestamp (YYYY/MM/DD HH:MM:SS.mmm -> UTC),Перевод в UTC и округление вниз до целой секунды
+cpu_temp_c,°C,mandatory,mean(Core #N [°C] / P-core / E-core),mean(CPU #1 / Core #N или ЦП #1 / Ядро #N),mean(sensors.Core N.value),нет,CPU Package не подставляется автоматически без явного флага --allow-package-temp-fallback
+cpu_temp_max_c,°C,state_rule,max(Core #N [°C]),max(CPU #1 / Core #N),max(sensors.Core N.value),нет,Максимум по отдельным ядрам для правила критического перегрева
+cpu_util_pct,%,mandatory,Total CPU Usage [%] / Общая загрузка ЦП [%],CPU Utilization / Загрузка ЦП,100 - cpu.idle (fallback: cpu.total),нет,В Glances формула 100 - cpu.idle совпадает с M100 и linux_record.py
+mem_used_pct,%,mandatory,100 * Used / (Used + Available) или Physical Memory Load [%],100 * Used / (Used + Free) или Memory Utilization,100 * (1 - mem.free / mem.total),нет,В Glances совпадает с M100 (с учётом кэша ОС); в Windows (HWiNFO64/AIDA64) кэш ОС не входит в физическую загрузку
+gpu_temp_c,°C,optional,GPU Temperature [°C],GPU Diode / Температура ГП,gpu.<id>.temperature (часто пусто на iGPU),temperature.gpu,При наличии нескольких GPU выбирается через --gpu-index
+gpu_power_w,Вт,optional,GPU Power [W] / GPU Total Board Power [W],GPU Power / GPU TDP / Мощность ГП,нет,power.draw [W],Значения > 1.5 x лимит (напр. 590.01 Вт при пробуждении RTX 4050) очищаются в пустую ячейку
+gpu_util_pct,%,optional,GPU Core Load [%] / GPU D3D Usage [%],GPU Utilization / Загрузка ГП,gpu.<id>.proc,utilization.gpu [%],Проценты загрузки графического процессора
+gpu_clock_mhz,МГц,optional,GPU Clock [MHz] (GHz -> MHz),GPU Clock / Частота ГП,нет,clocks.current.sm [MHz],Приводится к целым МГц
+cpu_power_w,Вт,optional,CPU Package Power [W],CPU Package (секция Power Values, W) / CPU Package Power,нет,нет,Доступно в HWiNFO64 и AIDA64 на Windows; в Linux без root обычно недоступно
+cpu_freq_mhz,МГц,diagnostic,Core Clocks (avg) [MHz] или mean(Core #N Clock),CPU Clock / Частота ЦП,нет (в CSV не пишется по умолчанию),нет,Приводится к целым МГц
+cpu_throttle_cnt,шт.,state_rule,Core Thermal Throttling [Yes/No] -> 1/0,нет,нет,нет,HWiNFO64 отдаёт булев флаг (1/0), а не счётчик событий как в Linux sysfs
+gpu_throttle_reasons,маска,state_rule,нет,нет,нет,clocks_event_reasons.active (hex -> int),Шестнадцатеричная маска NVML (например 0x24 -> 36)
