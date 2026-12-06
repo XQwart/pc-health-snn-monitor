@@ -8,6 +8,7 @@
 | --- | --- |
 | [`unified_format/unified_format.py`](unified_format/unified_format.py) | Единый формат телеметрии v1.0, валидация (`check`) и агрегация секундных записей в минутные (`to_minute`) |
 | [`packages/telemetry_importer/`](packages/telemetry_importer/) | Конвертер логов сторонних программ (HWiNFO64, AIDA64, Glances, nvidia-smi) в единый формат v1.0, документация форматов, реальные примеры логов и автотесты |
+| [`packages/realtime_features/`](packages/realtime_features/) | Потоковая подготовка минутных признаков телеметрии: агрегация секундных замеров в минутные по правилам формата v1.0, калибровка базовой нормы `T_base`, расчёт относительной температуры и изменений за 1 и 5 минут, обработка пропусков и сбросов, CLI и автотесты |
 | [`tools/m100_dataset/`](tools/m100_dataset/) | Скрипт сборки выборки Marconi100 (апрель 2022) под общие признаки с ПК (`build_m100_unified.py`) и описание её состава (`sample_composition.md`) |
 | [`tools/recording/`](tools/recording/) | Сборщик телеметрии Linux (`linux_telemetry_inventory_v0.7.0`) и сценарии нагрузочных экспериментов (`task4_recording`) |
 | [`frontend/`](frontend/) | Статический офлайн веб-экран мониторинга (HTML + CSS + Vanilla ES Modules JS) с графиком температуры, журналом событий, демо-режимом, поддержкой ПК без GPU и клиентом FastAPI REST + WebSocket/SSE |
@@ -23,6 +24,23 @@ PYTHONPATH=src:../../unified_format python3 -B -m unittest discover -s tests -v
 ```
 
 Подробнее: [`packages/telemetry_importer/README.md`](packages/telemetry_importer/README.md).
+
+### Модуль потоковых минутных признаков (`packages/realtime_features`)
+
+```bash
+cd packages/realtime_features
+PYTHONPATH=src python3 -B -m unittest discover -s tests -v
+```
+
+Проверка совпадения потокового и пакетного расчёта на реальной записи `pc2`:
+
+```bash
+cd packages/realtime_features
+PYTHONPATH=src python3 -B -m realtime_features parity examples/pc2_20261107_100734.csv \
+  --calibration examples/pc2_20261107_104939.csv
+```
+
+Подробнее: [`packages/realtime_features/README.md`](packages/realtime_features/README.md).
 
 ### Веб-экран мониторинга (`frontend`)
 
