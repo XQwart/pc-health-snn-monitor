@@ -1,0 +1,82 @@
+{
+  "format_version": "1.0",
+  "source": "pc",
+  "device_id": "pc2",
+  "step_s": 1,
+  "device": {
+    "type": "ноутбук",
+    "model": "GIGABYTE G6 MF",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-13500H",
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "ram_gb": 16,
+    "os": "CachyOS",
+    "kernel": "7.3.6-3-cachyos"
+  },
+  "admin_rights": false,
+  "fields_available": [
+    "cpu_temp_c",
+    "cpu_temp_max_c",
+    "cpu_util_pct",
+    "mem_used_pct",
+    "gpu_temp_c",
+    "gpu_power_w",
+    "gpu_util_pct",
+    "gpu_clock_mhz",
+    "cpu_freq_mhz",
+    "cpu_throttle_cnt",
+    "gpu_throttle_reasons"
+  ],
+  "thresholds": {
+    "cpu_crit_c": 92,
+    "cpu_warn_c": 82,
+    "gpu_crit_c": 91,
+    "gpu_warn_c": 81,
+    "gpu_power_limit_w": 60
+  },
+  "thresholds_note": "cpu_crit_c = TjMax 100 − смещение TCC 8 (/sys/bus/pci/devices/0000:00:04.0/tcc_offset_degree_celsius) = 92 °C; cpu_warn_c = cpu_crit_c − 10; gpu_crit_c = NVML_TEMPERATURE_THRESHOLD_SLOWDOWN, gpu_power_limit_w = NVML enforced power limit; gpu_warn_c = gpu_crit_c − 10",
+  "conditions": {
+    "room_temp_c": 23.0,
+    "surface": "стол",
+    "notes": "Непрерывный 9-минутный демо-фрагмент (540 с), вырезанный из реального контрольного прогона pc2_20261207_094324.csv: 120 с спокойного фона (cooldown) -> 300 с ухудшенного охлаждения (poor_cooling с превышением порога cpu_warn_c = 82 °C и троттлингом) -> 120 с восстановления (cooldown).",
+    "poor_cooling_method": "ноутбук на мягкой поверхности",
+    "run_mode": "demo_slice",
+    "gpu_mode": "nvidia",
+    "power_mode": "balanced",
+    "ac_power": true
+  },
+  "stages": [
+    {
+      "stage": "cooldown",
+      "start": "2026-12-07T10:17:45Z",
+      "end": "2026-12-07T10:19:45Z"
+    },
+    {
+      "stage": "poor_cooling",
+      "start": "2026-12-07T10:19:45Z",
+      "end": "2026-12-07T10:24:45Z"
+    },
+    {
+      "stage": "cooldown",
+      "start": "2026-12-07T10:24:45Z",
+      "end": "2026-12-07T10:26:45Z"
+    }
+  ],
+  "source_recording": {
+    "file": "01_reference_pc2_2026-12-07/experiment/pc2_20261207_094324.csv",
+    "slice_rows_1based": [
+      2063,
+      2602
+    ],
+    "selection": "120s pre-poor_cooling cooldown + 300s poor_cooling + 120s post-poor_cooling cooldown"
+  },
+  "recording": {
+    "state": "finished",
+    "started_at": "2026-12-07T10:17:45Z",
+    "finished_at": "2026-12-07T10:26:44Z",
+    "rows": 540,
+    "missed_seconds": 0,
+    "stage_file": true,
+    "invalid_stage_labels": [],
+    "gpu_backend": "nvml"
+  }
+}

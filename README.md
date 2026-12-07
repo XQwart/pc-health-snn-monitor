@@ -11,6 +11,7 @@
 | [`packages/realtime_features/`](packages/realtime_features/) | Потоковая подготовка минутных признаков телеметрии: агрегация секундных замеров в минутные по правилам формата v1.0, калибровка базовой нормы `T_base`, расчёт относительной температуры и изменений за 1 и 5 минут, обработка пропусков и сбросов, CLI и автотесты |
 | [`tools/m100_dataset/`](tools/m100_dataset/) | Скрипт сборки выборки Marconi100 (апрель 2022) под общие признаки с ПК (`build_m100_unified.py`) и описание её состава (`sample_composition.md`) |
 | [`tools/recording/`](tools/recording/) | Сборщик телеметрии Linux (`linux_telemetry_inventory_v0.7.0`) и сценарии нагрузочных экспериментов (`task4_recording`) |
+| [`data/demo/`](data/demo/) | Лёгкая 9-минутная демо-запись телеметрии (`pc2_demo_20261207.csv` + `.meta.json`, ~46 КБ) для офлайн-воспроизведения (`POST /api/v1/session/start-replay`) и показа UI; ссылка на полный пакет из 13 записей в [`data/README.md`](data/README.md) |
 | [`frontend/`](frontend/) | Статический офлайн веб-экран мониторинга (HTML + CSS + Vanilla ES Modules JS) с графиком температуры, журналом событий, демо-режимом, поддержкой ПК без GPU и клиентом FastAPI REST + WebSocket/SSE |
 | [`docs/backend_architecture.md`](docs/backend_architecture.md) | Архитектура локального Python-сервера MVP (FastAPI + `StaticFiles`): структура модулей, контракт REST + WebSocket/SSE маршрутов, интеграция датчиков Linux, конвертера логов, модуля минутных признаков, KNP-сервиса прогноза, модуля определения перегрева и 4 UML-диаграммы (Mermaid) |
 
