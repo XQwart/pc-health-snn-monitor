@@ -311,11 +311,27 @@ def save_hybrid_bundle(
 
 
 def load_hybrid_bundle(run_dir: Path, code: DeltaOutputCode) -> tuple[nn.Module, dict[str, Any]]:
-    """Загружает хост-экстрактор (v1 или v2) и параметры декодера из папки запуска."""
+    """Загружает хост-экстрактор (v1/v2, ANN-абляцию или seq-бейзлайн) и параметры декодера."""
     ckpt = torch.load(run_dir / "hybrid_host.pt", map_location="cpu", weights_only=False)
     cfg = ckpt["config"]
-    if cfg.get("host_arch") == "v2":
-        model: nn.Module = HybridAltAINetV2(
+    arch = cfg.get("host_arch", "v1")
+    if str(arch).startswith("seq_"):
+        from seq_baselines import load_seq_model_from_ckpt
+
+        return load_seq_model_from_ckpt(ckpt), ckpt
+    if arch in ("ann_v1", "ann_v2"):
+        model: nn.Module = HybridAnnNet(
+            code=code,
+            host_arch="v1" if arch == "ann_v1" else "v2",
+            head_mode=cfg.get("head_mode", "mlp"),
+            window=cfg["window"],
+            emb_dim=cfg["emb_dim"],
+            f_m=cfg["f_m"],
+            b_bits=cfg["b_bits"],
+            alpha1=cfg["alpha1"],
+        )
+    elif arch == "v2":
+        model = HybridAltAINetV2(
             code=code,
             window=cfg["window"],
             emb_dim=cfg["emb_dim"],
@@ -481,3 +497,171 @@ def save_hybrid_v2_bundle(
     except Exception as exc:
         print(f"[warn] ONNX export failed: {exc}")
         return None
+
+
+class PerMetricAnnHead(nn.Module):
+    """Пометричная float32 MLP-голова (аналог по числу нейронов AltAILIF + декодер без квантования)."""
+
+    def __init__(
+        self,
+        code: DeltaOutputCode,
+        f_m: int = 24,
+        max_hidden: int = 6,
+        out_scale: np.ndarray | torch.Tensor | None = None,
+    ) -> None:
+        super().__init__()
+        n_m = len(code.metrics)
+        self.n_metrics = n_m
+        self.f_m = int(f_m)
+        self.max_hidden = int(max_hidden)
+
+        # Маска активных единиц [M, 6] повторяет структуру 384 нейронов DeltaOutputCode
+        h_mask = torch.zeros(n_m, max_hidden, dtype=torch.float32)
+        for j, ts in enumerate(code.thresholds):
+            h_mask[j, : 2 * len(ts)] = 1.0
+        self.register_buffer("h_mask", h_mask)
+
+        scale_t = (
+            torch.ones(n_m, dtype=torch.float32)
+            if out_scale is None
+            else torch.as_tensor(out_scale, dtype=torch.float32).clamp(min=1e-6)
+        )
+        self.register_buffer("out_scale", scale_t)
+
+        self.w1 = nn.Parameter(torch.empty(n_m, max_hidden, self.f_m))
+        self.b1 = nn.Parameter(torch.zeros(n_m, max_hidden))
+        self.w2 = nn.Parameter(torch.empty(n_m, max_hidden))
+        self.b2 = nn.Parameter(torch.zeros(n_m))
+        nn.init.kaiming_uniform_(self.w1, a=0.1)
+        nn.init.normal_(self.w2, mean=0.0, std=0.05)
+        with torch.no_grad():
+            self.w1.mul_(h_mask.unsqueeze(-1))
+            self.w2.mul_(h_mask)
+
+    def forward(self, a1: torch.Tensor) -> torch.Tensor:
+        """a1: (B, M, f_m) -> (B, M) непрерывный прогноз дельт в float32."""
+        h = F.gelu(torch.einsum("bmf,mhf->bmh", a1, self.w1) + self.b1) * self.h_mask
+        return ((h * self.w2).sum(dim=-1) + self.b2) * self.out_scale
+
+
+class HybridAnnNet(nn.Module):
+    """Абляционная модель: идентичный 1D-CNN хост (v1 или v2) + непрерывная float32 ANN-голова."""
+
+    def __init__(
+        self,
+        code: DeltaOutputCode,
+        host_arch: str = "v2",
+        head_mode: str = "mlp",
+        window: int = 16,
+        emb_dim: int = 16,
+        f_m: int = 24,
+        b_bits: int = 3,
+        alpha1: float = 1.2,
+        out_scale: np.ndarray | torch.Tensor | None = None,
+    ) -> None:
+        super().__init__()
+        if host_arch not in ("v1", "v2"):
+            raise ValueError(f"Неизвестный host_arch={host_arch!r}")
+        if head_mode not in ("mlp", "bce"):
+            raise ValueError(f"Неизвестный head_mode={head_mode!r}")
+        if head_mode == "bce" and host_arch != "v1":
+            raise ValueError("head_mode='bce' поддерживается только для host_arch='v1'")
+
+        self.host_arch_base = host_arch
+        self.host_arch = f"ann_{host_arch}"
+        self.head_mode = head_mode
+        self.n_metrics = len(code.metrics)
+        self.window = int(window)
+        self.emb_dim = int(emb_dim)
+        self.f_m = int(f_m)
+        self.b_bits = int(b_bits)
+        self.alpha1 = float(alpha1)
+
+        if host_arch == "v1":
+            self.host: nn.Module = HybridAltAINet(
+                code=code, window=window, emb_dim=emb_dim, f_m=f_m, b_bits=b_bits, alpha1=alpha1
+            )
+            if head_mode == "mlp":
+                self.host.snn_w.requires_grad_(False)
+                self.host.snn_b.requires_grad_(False)
+        else:
+            self.host = HybridAltAINetV2(
+                code=code, window=window, emb_dim=emb_dim, f_m=f_m, b_bits=b_bits, alpha1=alpha1
+            )
+
+        self.ann_head = (
+            PerMetricAnnHead(code=code, f_m=f_m, out_scale=out_scale) if head_mode == "mlp" else None
+        )
+
+    def active_parameter_count(self) -> int:
+        return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        a1 = self.host.encode_host_raw(x)
+        if self.head_mode == "bce":
+            assert isinstance(self.host, HybridAltAINet)
+            out_logits = F.linear(self.host.drop(a1), self.host.snn_w, self.host.snn_b)
+            return out_logits.reshape(x.shape[0], self.n_metrics * 6)[:, self.host.out_idx]
+        assert self.ann_head is not None
+        if self.host_arch_base == "v1":
+            assert isinstance(self.host, HybridAltAINet)
+            a1 = self.host.drop(a1)
+        return self.ann_head(a1)
+
+    @torch.no_grad()
+    def predict_deltas(
+        self,
+        x: torch.Tensor,
+        code: DeltaOutputCode | None = None,
+        dec_weights: np.ndarray | None = None,
+        batch_size: int = 1024,
+    ) -> np.ndarray:
+        """Вычисляет float32-прогноз дельт по батчам."""
+        was_training = self.training
+        self.eval()
+        dev = next(self.parameters()).device
+        preds: list[np.ndarray] = []
+        for i0 in range(0, x.shape[0], batch_size):
+            xb = x[i0 : i0 + batch_size].to(dev)
+            out = self.forward(xb)
+            if self.head_mode == "bce":
+                assert code is not None and dec_weights is not None
+                active = (out >= 0.0).cpu().numpy().astype(np.float64)
+                preds.append(decode_with_learned_weights(active, code, dec_weights))
+            else:
+                preds.append(out.cpu().numpy().astype(np.float64))
+        if was_training:
+            self.train()
+        return np.vstack(preds) if preds else np.zeros((0, self.n_metrics), dtype=np.float64)
+
+
+def save_ann_bundle(
+    run_dir: Path,
+    model: HybridAnnNet,
+    d_mad: np.ndarray,
+    v_fill: np.ndarray,
+    dec_weights: np.ndarray | None = None,
+) -> None:
+    """Сохраняет абляционную модель Host 1D-CNN + float32 ANN в hybrid_host.pt."""
+    cfg = {
+        "host_arch": model.host_arch,
+        "head_mode": model.head_mode,
+        "n_metrics": model.n_metrics,
+        "window": model.window,
+        "emb_dim": model.emb_dim,
+        "f_m": model.f_m,
+        "b_bits": model.b_bits,
+        "alpha1": model.alpha1,
+    }
+    dw = np.zeros(0, dtype=np.float64) if dec_weights is None else np.asarray(dec_weights, dtype=np.float64)
+    torch.save(
+        {
+            "config": cfg,
+            "state_dict": model.state_dict(),
+            "d_mad": np.asarray(d_mad, dtype=np.float32),
+            "v_fill": np.asarray(v_fill, dtype=np.float32),
+            "dec_weights": dw,
+        },
+        run_dir / "hybrid_host.pt",
+    )
+    (run_dir / "hybrid_config.json").write_text(json.dumps(cfg, indent=2) + "\n")
