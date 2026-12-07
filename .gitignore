@@ -12,6 +12,10 @@ build/
 venv/
 env/
 
+# Local workspace and model runs
+/my/
+/runs/
+
 # Archives, datasets, binary reports
 *.zip
 *.7z
