@@ -26,9 +26,9 @@ import pyarrow.parquet as pq
 
 import altai_hardware as ah
 import forecast_metrics as fm
+from legacy import perceptron
 from forecast_data import Pairs, encode_split, load_split, make_pairs
 from knp_forecaster import KnpForecaster
-from legacy import perceptron
 from output_code import DeltaOutputCode
 from telemetry_encoder import TelemetryEncoder
 
@@ -108,8 +108,12 @@ class _OnnxHostRunner:
 
 
 def detect_kind(run_dir: Path) -> str:
+    if (run_dir / "linear_model.npz").exists():
+        return "linear_baseline"
     if ((run_dir / "hybrid_host.pt").exists() or (run_dir / "hybrid_host.onnx").exists()) and (run_dir / "altai_spec.npz").exists():
         return "hybrid_altai"
+    if (run_dir / "hybrid_host.pt").exists():
+        return "ann_hybrid"
     if (run_dir / "altai_spec.npz").exists():
         return "pure_altai"
     return "legacy_blifat"
@@ -121,6 +125,22 @@ def load_run(run_dir: Path) -> dict:
     code = DeltaOutputCode.from_dict(json.loads((run_dir / "output_code.json").read_text()))
     kind = detect_kind(run_dir)
     bundle: dict = {"kind": kind, "run": run, "encoder": encoder, "code": code}
+
+    if kind == "linear_baseline":
+        with np.load(run_dir / "linear_model.npz", allow_pickle=False) as f:
+            bundle["linear_weights"] = f["weights"].astype(np.float64)
+            bundle["linear_bias"] = f["bias"].astype(np.float64)
+            bundle["v_fill"] = f["v_fill"].astype(np.float64)
+            bundle["window"] = int(f["window"])
+        return bundle
+
+    if kind == "ann_hybrid":
+        from hybrid_model import load_hybrid_bundle
+
+        model, ckpt = load_hybrid_bundle(run_dir, code)
+        bundle["hybrid_model"] = model
+        bundle["hybrid_ckpt"] = ckpt
+        return bundle
 
     if kind == "legacy_blifat":
         with np.load(run_dir / "weights.npz") as f:
@@ -170,6 +190,113 @@ def _legacy_pairs_for(name: str, data_dir: Path, run: dict, encoder: TelemetryEn
         split = load_split(data_dir, "test")
         return make_pairs(split, encode_split(encoder, split), slice(0, split.rows)), split.metrics
     raise ValueError(f"неизвестный набор {name!r}")
+
+
+def _write_prediction_artifacts(
+    output: Path,
+    name: str,
+    metrics: tuple[str, ...],
+    ts: np.ndarray,
+    vals: np.ndarray,
+    trues: np.ndarray,
+    delta_pred: np.ndarray,
+) -> list[dict]:
+    """Сохраняет метрики ошибок и предсказания (parquet) для сплита."""
+    rows = fm.error_rows(metrics, trues, delta_pred)
+    fm.write_csv(output / f"{name}_metrics.csv", rows)
+    columns = {
+        "timestamp": pa.array(ts, pa.timestamp("ms", tz="UTC")),
+        "target_timestamp": pa.array(ts + 60_000, pa.timestamp("ms", tz="UTC")),
+    }
+    for j, metric in enumerate(metrics):
+        columns[f"{metric}:value"] = vals[:, j]
+        columns[f"{metric}:true_delta"] = trues[:, j]
+        columns[f"{metric}:pred_delta"] = delta_pred[:, j]
+        columns[f"{metric}:pred_next"] = vals[:, j] + delta_pred[:, j]
+    pq.write_table(pa.table(columns), output / f"{name}_predictions.parquet", compression="zstd")
+    return rows
+
+
+def evaluate_non_snn_splits(
+    splits: list[str],
+    data_dir: Path,
+    bundle: dict,
+    output: Path,
+) -> tuple[dict, dict]:
+    """Оценка референсных не-SNN моделей (Host 1D-CNN + float32 ANN, Linear AR-16)."""
+    kind = bundle["kind"]
+    run = bundle["run"]
+    code: DeltaOutputCode = bundle["code"]
+    results: dict = {}
+    tables: dict = {}
+    train_split = None
+
+    for name in splits:
+        if name in ("fit", "val"):
+            if train_split is None:
+                train_split = load_split(data_dir, "train")
+            split = train_split
+            start, stop = run["rows"][name]
+            window = int(bundle["window"] if kind == "linear_baseline" else bundle["hybrid_model"].window)
+            if name == "fit":
+                start = max(start, window)
+            pair_slice = slice(start, stop - 1)
+        elif name == "test":
+            split = load_split(data_dir, "test")
+            pair_slice = slice(0, split.rows - 1)
+        else:
+            raise ValueError(f"неизвестный набор {name!r}")
+
+        if list(split.metrics) != run["metrics"] or list(code.metrics) != run["metrics"]:
+            raise ValueError(f"{name}: метрики данных не совпадают с метриками запуска")
+
+        indices = np.arange(pair_slice.start, pair_slice.stop, dtype=np.int64)
+        t0 = time.perf_counter()
+        if kind == "linear_baseline":
+            from train_ablation_baselines import predict_linear_ar
+
+            delta_pred = predict_linear_ar(
+                split.values,
+                bundle["v_fill"],
+                bundle["linear_weights"],
+                bundle["linear_bias"],
+                indices,
+            )
+        else:
+            import torch
+
+            model = bundle["hybrid_model"]
+            ckpt = bundle["hybrid_ckpt"]
+            x_np = _build_hybrid_inputs_np(
+                split.values.astype(np.float32),
+                ckpt["d_mad"],
+                ckpt["v_fill"],
+                indices,
+                window=model.window,
+            )
+            delta_pred = model.predict_deltas(
+                torch.from_numpy(x_np),
+                code=code,
+                dec_weights=ckpt.get("dec_weights"),
+            )
+        eval_seconds = time.perf_counter() - t0
+
+        ts = split.timestamps[pair_slice]
+        vals = split.values[pair_slice]
+        trues = split.deltas[pair_slice]
+        rows = _write_prediction_artifacts(output, name, split.metrics, ts, vals, trues, delta_pred)
+        res = {
+            "pairs": len(trues),
+            "knp_vs_numpy_mismatched_spikes": None,
+            "altai_compatible": False,
+            "eval_seconds": round(eval_seconds, 3),
+            "mean_rmse_ratio": float(np.nanmean([r["rmse_ratio"] for r in rows])),
+            **fm.summary(rows),
+        }
+        print(f"{name}: {json.dumps(res, ensure_ascii=False)}")
+        results[name] = res
+        tables[name] = rows
+    return results, tables
 
 
 def evaluate_altai_splits(
@@ -274,23 +401,11 @@ def evaluate_altai_splits(
         else:
             delta_pred = code.decode(knp_spikes)
 
-        rows = fm.error_rows(split.metrics, trues, delta_pred)
-        fm.write_csv(output / f"{name}_metrics.csv", rows)
+        rows = _write_prediction_artifacts(output, name, split.metrics, ts, vals, trues, delta_pred)
         fm.write_csv(
             output / f"{name}_spikes.csv",
             fm.spike_rows(code.labels(), code.targets(trues), knp_spikes),
         )
-
-        columns = {
-            "timestamp": pa.array(ts, pa.timestamp("ms", tz="UTC")),
-            "target_timestamp": pa.array(ts + 60_000, pa.timestamp("ms", tz="UTC")),
-        }
-        for j, metric in enumerate(split.metrics):
-            columns[f"{metric}:value"] = vals[:, j]
-            columns[f"{metric}:true_delta"] = trues[:, j]
-            columns[f"{metric}:pred_delta"] = delta_pred[:, j]
-            columns[f"{metric}:pred_next"] = vals[:, j] + delta_pred[:, j]
-        pq.write_table(pa.table(columns), output / f"{name}_predictions.parquet", compression="zstd")
 
         res = {
             "pairs": len(trues),
@@ -324,20 +439,10 @@ def evaluate_legacy(name, pairs, metrics, code, weights, backend, output: Path):
     mismatches = int(np.count_nonzero(knp_spikes != numpy_spikes))
 
     delta_pred = code.decode(knp_spikes)
-    rows = fm.error_rows(metrics, pairs.deltas, delta_pred)
-    fm.write_csv(output / f"{name}_metrics.csv", rows)
+    rows = _write_prediction_artifacts(
+        output, name, metrics, pairs.timestamps, pairs.values, pairs.deltas, delta_pred
+    )
     fm.write_csv(output / f"{name}_spikes.csv", fm.spike_rows(code.labels(), code.targets(pairs.deltas), knp_spikes))
-
-    columns = {
-        "timestamp": pa.array(pairs.timestamps, pa.timestamp("ms", tz="UTC")),
-        "target_timestamp": pa.array(pairs.timestamps + 60_000, pa.timestamp("ms", tz="UTC")),
-    }
-    for j, metric in enumerate(metrics):
-        columns[f"{metric}:value"] = pairs.values[:, j]
-        columns[f"{metric}:true_delta"] = pairs.deltas[:, j]
-        columns[f"{metric}:pred_delta"] = delta_pred[:, j]
-        columns[f"{metric}:pred_next"] = pairs.values[:, j] + delta_pred[:, j]
-    pq.write_table(pa.table(columns), output / f"{name}_predictions.parquet", compression="zstd")
 
     result = {
         "pairs": len(pairs),
@@ -413,13 +518,15 @@ def main() -> None:
             results[name], tables[name] = evaluate_legacy(
                 name, pairs, metrics, bundle["code"], bundle["weights"], args.backend, output
             )
+    elif bundle["kind"] in ("linear_baseline", "ann_hybrid"):
+        results, tables = evaluate_non_snn_splits(args.splits, data_dir, bundle, output)
     else:
         results, tables = evaluate_altai_splits(args.splits, data_dir, bundle, args.backend, output)
 
     write_split_tables(output, tables)
     (output / "summary.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n")
     mismatches_total = sum(
-        v.get("knp_vs_numpy_mismatched_spikes", 0) for k, v in results.items() if not k.startswith("_")
+        (v.get("knp_vs_numpy_mismatched_spikes") or 0) for k, v in results.items() if not k.startswith("_")
     )
     if mismatches_total:
         print("ОШИБКА: спайки KNP и numpy расходятся", file=sys.stderr)

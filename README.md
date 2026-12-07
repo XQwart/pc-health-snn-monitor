@@ -9,7 +9,7 @@
 | [`unified_format/unified_format.py`](unified_format/unified_format.py) | Единый формат телеметрии v1.0, валидация (`check`) и агрегация секундных записей в минутные (`to_minute`) |
 | [`packages/telemetry_importer/`](packages/telemetry_importer/) | Конвертер логов сторонних программ (HWiNFO64, AIDA64, Glances, nvidia-smi) в единый формат v1.0, документация форматов, реальные примеры логов и автотесты |
 | [`packages/realtime_features/`](packages/realtime_features/) | Потоковая подготовка минутных признаков телеметрии: агрегация секундных замеров в минутные по правилам формата v1.0, калибровка базовой нормы `T_base`, расчёт относительной температуры и изменений за 1 и 5 минут, обработка пропусков и сбросов, CLI и автотесты |
-| [`packages/knp_forecast/`](packages/knp_forecast/) | Обучение CPU-модели на выборке M100 за апрель 2022, исходные модели AltAI v2 и пакетный инференс в KNP |
+| [`packages/knp_forecast/`](packages/knp_forecast/) | Обучение CPU-модели и полный бенчмарк SNN/гибридных/классических моделей (T04) на выборке M100 за апрель 2022, исходные модели AltAI v2 и пакетный инференс в KNP |
 | [`tools/m100_dataset/`](tools/m100_dataset/) | Скрипт сборки выборки Marconi100 (апрель 2022) под общие признаки с ПК (`build_m100_unified.py`) и описание её состава (`sample_composition.md`) |
 | [`tools/recording/`](tools/recording/) | Сборщик телеметрии Linux (`linux_telemetry_inventory_v0.7.0`) и сценарии нагрузочных экспериментов (`task4_recording`) |
 | [`data/demo/`](data/demo/) | Лёгкая 9-минутная демо-запись телеметрии (`pc2_demo_20261207.csv` + `.meta.json`, ~46 КБ) для офлайн-воспроизведения (`POST /api/v1/session/start-replay`) и показа UI; ссылка на полный пакет из 13 записей в [`data/README.md`](data/README.md) |
@@ -43,6 +43,14 @@ PYTHONPATH=src python3 -B -m realtime_features parity examples/pc2_20261107_1007
 ```
 
 Подробнее: [`packages/realtime_features/README.md`](packages/realtime_features/README.md).
+
+### Модели прогноза, бенчмарк M100 и классические бейзлайны (`packages/knp_forecast`)
+
+```bash
+PYTHONPATH=packages/knp_forecast/src python3 -B -m unittest discover -s packages/knp_forecast/tests -v
+```
+
+Подробнее: [`packages/knp_forecast/README.md`](packages/knp_forecast/README.md), карточка сравнения T04: [`packages/knp_forecast/docs/T04_classics_card.md`](packages/knp_forecast/docs/T04_classics_card.md).
 
 ### Веб-экран мониторинга (`frontend`)
 
