@@ -1,7 +1,10 @@
+from __future__ import annotations
+
+from ...schemas.session_schemas import SourceModeEnum
 from .csv_replay_source import CsvReplaySource
 
 
 class ImportedLogSource(CsvReplaySource):
-    """Converted logs use exactly the same Unified CSV reader and replay clock."""
+    """Replay source for uploaded and converted Unified Format CSV recordings."""
 
-    mode = "uploaded"
+    mode: SourceModeEnum = SourceModeEnum.UPLOADED

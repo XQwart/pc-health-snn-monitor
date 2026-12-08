@@ -1,193 +1,234 @@
-import csv
+from __future__ import annotations
+
 import json
 import logging
-from dataclasses import dataclass
-from itertools import islice
+import shutil
 from pathlib import Path
+from threading import Lock
 
-from telemetry_importer.schema import validate_device_id
+from ..core.constants import (
+    DEMO_DIR,
+    DEMO_RECORDING_ID,
+    LEGACY_DEMO_CSV,
+    LEGACY_DEMO_RECORDING_ID,
+    RECORDING_ID_PREFIX,
+    RECORDING_PARSE_ERRORS,
+    RECORDINGS_DIR,
+    UPLOAD_ID_PREFIX,
+    UPLOADS_DIR,
+)
+from ..exceptions.base_exceptions import BadRequestError, NotFoundError
+from ..schemas.health_schemas import RecordingOut
+from .recording_inspector import RecordingRecord, inspect_recording
 
-from unified_format import unified_format as uf
+logger = logging.getLogger(__name__)
 
-from ..core.constants import DATA_DIR, DEMO, ROOT
-from ..exceptions.base_exceptions import AppError
-from ..schemas.health_schemas import Device, RecordingItemOut
-from ..schemas.recording_metadata import RecordingMetadata
-from ..schemas.threshold_schemas import ThresholdPatch
+_PRIMARY_DEMO_FILENAME = "pc2_demo_20261207.csv"
+_MANIFEST_FILENAME = "manifest.json"
+_UPLOAD_CSV_FILENAME = "data.csv"
 
 
-@dataclass
-class Recording:
-    path: Path
-    info: dict
-    device: dict
-    thresholds: dict
-    fields: list[str]
-    first_timestamp: str | None = None
-    last_timestamp: str | None = None
+class RecordingRepository:
+    """Encapsulated catalog of demo, local, and uploaded Unified Format recordings."""
 
+    _recordings: dict[str, RecordingRecord]
+    _demo_dir: Path
+    _legacy_demo_csv: Path
+    _recordings_dir: Path
+    _uploads_dir: Path
+    _lock: Lock
 
-def inspect(path, file_id, filename):
-    meta_path = path.with_suffix(".meta.json")
-    meta = None
-    if meta_path.exists():
-        meta = RecordingMetadata.model_validate_json(
-            meta_path.read_text("utf-8-sig"), strict=True
+    def __init__(
+        self,
+        *,
+        uploads_dir: Path = UPLOADS_DIR,
+        recordings_dir: Path = RECORDINGS_DIR,
+        demo_dir: Path = DEMO_DIR,
+        legacy_demo_csv: Path = LEGACY_DEMO_CSV,
+        auto_load: bool = True,
+    ) -> None:
+        self._recordings = {}
+        self._demo_dir = demo_dir
+        self._legacy_demo_csv = legacy_demo_csv
+        self._recordings_dir = recordings_dir
+        self._uploads_dir = uploads_dir
+        self._lock = Lock()
+        if auto_load:
+            self.load_catalog()
+
+    def load_catalog(self) -> int:
+        """Reload demo, local recordings, and persisted uploads in priority order."""
+        loaded: dict[str, RecordingRecord] = {}
+        self._load_demo_entries(loaded)
+        self._load_directory_entries(
+            loaded, self._recordings_dir, RECORDING_ID_PREFIX, is_uploaded=False
         )
-    validation_meta = meta.model_dump(exclude_unset=True) if meta else None
-    thresholds = (meta.thresholds if meta else ThresholdPatch()).model_dump()
-    fields = set()
-    count = 0
-    last = None
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        header = reader.fieldnames or []
-        if (
-            header[: len(uf.FIELDS)] != uf.FIELDS
-            or set(header[len(uf.FIELDS) :]) - uf.TARGETS.keys()
-        ):
-            raise ValueError("Ожидается заголовок Unified Format v1.0")
-        while batch := list(islice(reader, 512)):
-            if not count:
-                first = batch[0]
-                if (
-                    validate_device_id(first["device_id"], first["source"])
-                    != first["device_id"]
-                ):
-                    raise ValueError("device_id содержит пробельные символы")
-                step = (
-                    meta.step_s
-                    if meta and "step_s" in meta.model_fields_set
-                    else uf.detect_step(batch)
-                )
-                if validation_meta is not None:
-                    validation_meta["step_s"] = step
-                if step != 1:
-                    raise ValueError(
-                        "Поддерживаются только секундные записи (step_s=1)"
-                    )
-                if (
-                    meta
-                    and meta.device_id is not None
-                    and meta.device_id != first["device_id"]
-                ):
-                    raise ValueError("meta.device_id отличается от CSV")
-            if last and last >= batch[0]["timestamp"]:
-                raise ValueError("Нарушен порядок UTC-меток")
-            for row in batch:
-                if (
-                    None in row
-                    or None in row.values()
-                    or row["device_id"] != first["device_id"]
-                ):
-                    raise ValueError(
-                        "Ожидается запись одного устройства с полными строками CSV"
-                    )
-                fields.update(k for k in uf.FEATURES if row[k])
-            errors = uf.check_rows(batch, 1, validation_meta)
-            if errors:
-                raise ValueError(errors[0])
-            count += len(batch)
-            last = batch[-1]["timestamp"]
-    if not count:
-        raise ValueError("CSV не содержит строк данных")
-    details = dict(meta.device) if meta else {}
-    details.update(
-        device_id=first["device_id"],
-        device_type=details.get("type"),
-        timezone=meta.conditions.source_timezone if meta else "UTC",
-        admin_rights=meta.admin_rights if meta else None,
-        gpu_backend=meta.recording.gpu_backend if meta else None,
-    )
-    has_gpu = any(k.startswith("gpu_") for k in fields)
-    if not has_gpu:
-        details["gpu_backend"] = "none"
-    source_tool = (
-        (meta.recorder.third_party_tool or meta.recorder.name) if meta else None
-    )
-    info = {
-        "file_id": file_id,
-        "filename": filename,
-        "device_id": first["device_id"],
-        "rows": count,
-        "duration_s": int(
-            (uf.parse_ts(last) - uf.parse_ts(first["timestamp"])).total_seconds()
+        self._load_upload_entries(loaded)
+        with self._lock:
+            self._recordings = loaded
+        return len(loaded)
+
+    def inspect_file(
+        self,
+        path: Path,
+        *,
+        file_id: str,
+        filename: str | None = None,
+        is_uploaded: bool = False,
+    ) -> RecordingRecord:
+        return inspect_recording(
+            path,
+            file_id=file_id,
+            filename=filename,
+            is_uploaded=is_uploaded,
         )
-        + 1,
-        "step_s": 1,
-        "has_gpu": has_gpu,
-        "has_meta": bool(meta),
-        "source_tool": source_tool,
-    }
-    return Recording(
-        path,
-        RecordingItemOut.model_validate(info, strict=True).model_dump(),
-        Device(**details).model_dump(),
-        thresholds,
-        [key for key in uf.FEATURES if key in fields],
-        first["timestamp"],
-        last,
-    )
 
+    def register_record(self, record: RecordingRecord) -> RecordingRecord:
+        with self._lock:
+            self._recordings[record.file_id] = record
+        return record
 
-class RecordingRepository(dict):
-    def __init__(self, uploads, recordings=None):
-        super().__init__()
-        self.uploads = uploads
-        self.register(DEMO, "rec_pc2_demo_20261107", DEMO.name)
-        for path in sorted((ROOT / "data/demo").glob("*.csv")):
-            self.register(path, "rec_" + path.stem, path.name)
-        for path in sorted((recordings or DATA_DIR / "recordings").glob("*.csv")):
-            try:
-                self.register(path, "file_" + path.stem, path.name)
-            except (
-                OSError,
-                ValueError,
-                KeyError,
-                TypeError,
-                AttributeError,
-                csv.Error,
-                OverflowError,
-            ) as exc:
-                logging.getLogger("pc_health").warning(
-                    "Skipping recording %s: %s", path, exc
+    def validate_file(self, file_id: str) -> RecordingRecord:
+        """Re-validate a cataloged CSV on disk before replay starts."""
+        current = self.get(file_id)
+        refreshed = inspect_recording(
+            current.path,
+            file_id=current.file_id,
+            filename=current.filename,
+            is_uploaded=current.is_uploaded,
+        )
+        return self.register_record(refreshed)
+
+    def list_recordings(self) -> list[RecordingOut]:
+        with self._lock:
+            return [record.info for record in self._recordings.values()]
+
+    def get(self, file_id: str) -> RecordingRecord:
+        with self._lock:
+            record = self._recordings.get(file_id)
+        if record is None:
+            raise NotFoundError(f"Запись с file_id='{file_id}' не найдена.")
+        return record
+
+    def delete_uploaded(self, file_id: str) -> None:
+        """Remove an uploaded recording from catalog and delete its stored files."""
+        with self._lock:
+            record = self._recordings.get(file_id)
+            if record is None:
+                raise NotFoundError(f"Запись с file_id='{file_id}' не найдена.")
+            if not record.is_uploaded:
+                raise BadRequestError(
+                    f"Удаление доступно только для загруженных записей: '{file_id}'."
                 )
-        for manifest in uploads.glob("upl_*/manifest.json"):
-            try:
-                name = json.loads(manifest.read_text("utf8"))["filename"]
-                self.register(manifest.parent / "data.csv", manifest.parent.name, name)
-            except (
-                OSError,
-                ValueError,
-                KeyError,
-                TypeError,
-                AttributeError,
-                csv.Error,
-                OverflowError,
-            ) as exc:
-                logging.getLogger("pc_health").warning(
-                    "Skipping upload %s: %s", manifest.parent.name, exc
-                )
+            self._recordings.pop(file_id)
 
-    def register(self, path, key, name):
-        self[key] = inspect(path, key, name)
+        self._cleanup_uploaded_files(record)
 
-    def validated(self, key):
-        current = self.lookup(key)
+    def _try_register(
+        self,
+        target: dict[str, RecordingRecord],
+        path: Path,
+        file_id: str,
+        filename: str,
+        *,
+        is_uploaded: bool = False,
+    ) -> None:
+        if file_id in target:
+            return
         try:
-            return inspect(current.path, key, current.info["filename"])
-        except (
-            ValueError,
-            KeyError,
-            TypeError,
-            OSError,
-            AttributeError,
-            csv.Error,
-            OverflowError,
-        ) as exc:
-            raise AppError(422, str(exc)) from exc
+            target[file_id] = inspect_recording(
+                path,
+                file_id=file_id,
+                filename=filename,
+                is_uploaded=is_uploaded,
+            )
+        except RECORDING_PARSE_ERRORS as exc:
+            logger.warning("Skipping recording %s (%s): %s", file_id, path, exc)
 
-    def lookup(self, key):
-        if key not in self:
-            raise AppError(404, "Неизвестный file_id")
-        return self[key]
+    def _load_demo_entries(self, target: dict[str, RecordingRecord]) -> None:
+        primary_demo = self._demo_dir / _PRIMARY_DEMO_FILENAME
+        if primary_demo.is_file():
+            self._try_register(
+                target, primary_demo, DEMO_RECORDING_ID, primary_demo.name
+            )
+        if self._legacy_demo_csv.is_file():
+            self._try_register(
+                target,
+                self._legacy_demo_csv,
+                LEGACY_DEMO_RECORDING_ID,
+                self._legacy_demo_csv.name,
+            )
+        if not self._demo_dir.is_dir():
+            return
+        for path in sorted(self._demo_dir.glob("*.csv")):
+            if path.name == _PRIMARY_DEMO_FILENAME:
+                continue
+            self._try_register(
+                target, path, f"{RECORDING_ID_PREFIX}{path.stem}", path.name
+            )
+
+    def _load_directory_entries(
+        self,
+        target: dict[str, RecordingRecord],
+        directory: Path,
+        prefix: str,
+        *,
+        is_uploaded: bool,
+    ) -> None:
+        if not directory.is_dir():
+            return
+        for path in sorted(directory.glob("*.csv")):
+            file_id = (
+                path.stem
+                if path.stem.startswith(prefix)
+                else f"{prefix}{path.stem}"
+            )
+            self._try_register(
+                target, path, file_id, path.name, is_uploaded=is_uploaded
+            )
+
+    def _load_upload_entries(self, target: dict[str, RecordingRecord]) -> None:
+        if not self._uploads_dir.is_dir():
+            return
+        manifest_glob = f"{UPLOAD_ID_PREFIX}*/{_MANIFEST_FILENAME}"
+        for manifest in sorted(self._uploads_dir.glob(manifest_glob)):
+            self._load_manifest_upload(target, manifest)
+        self._load_directory_entries(
+            target, self._uploads_dir, UPLOAD_ID_PREFIX, is_uploaded=True
+        )
+
+    def _load_manifest_upload(
+        self, target: dict[str, RecordingRecord], manifest: Path
+    ) -> None:
+        folder = manifest.parent
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+            filename = payload["filename"]
+        except RECORDING_PARSE_ERRORS as exc:
+            logger.warning("Skipping upload %s: %s", folder.name, exc)
+            return
+        self._try_register(
+            target,
+            folder / _UPLOAD_CSV_FILENAME,
+            folder.name,
+            filename,
+            is_uploaded=True,
+        )
+
+    def _cleanup_uploaded_files(self, record: RecordingRecord) -> None:
+        uploads_root = self._uploads_dir.resolve()
+        resolved_path = record.path.resolve()
+        if not resolved_path.is_relative_to(uploads_root):
+            return
+        parent = resolved_path.parent
+        if parent != uploads_root and parent.is_relative_to(uploads_root):
+            shutil.rmtree(parent, ignore_errors=True)
+            return
+        resolved_path.unlink(missing_ok=True)
+        if record.meta_path is not None:
+            meta_resolved = record.meta_path.resolve()
+            if meta_resolved.is_relative_to(uploads_root):
+                meta_resolved.unlink(missing_ok=True)
+
+
+__all__ = ["RecordingRecord", "RecordingRepository", "inspect_recording"]

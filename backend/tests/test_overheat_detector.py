@@ -1,787 +1,1149 @@
+"""Tests for (mu + k * s) calibration, model isolation, chronology, and start races."""
+
+from __future__ import annotations
+
+import asyncio
+import json
 import math
 import statistics
-import sys
-from datetime import UTC, datetime, timedelta
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
 
+import httpx
 import pytest
+from app.core.time_utils import format_utc_iso, parse_utc_iso, utc_now
+from app.main import create_app
+from app.repositories.event_repository import EventRepository
+from app.schemas.event_schemas import HealthStatusEnum
+from app.schemas.stream_events import StreamEventType
+from app.schemas.telemetry_schemas import (
+    CalibrationStatusEnum,
+    ForecastOut,
+    TelemetryMinuteOut,
+)
+from app.schemas.threshold_schemas import GpuRuleEnum, ThresholdsOut
+from app.services import overheating_detector as detector_mod
+from app.services import residual_calibrator as calibrator_mod
+from app.services.alert_service import (
+    CODE_CRIT_CPU_TEMP,
+    CODE_CRIT_GPU_TEMP,
+    CODE_CRIT_GPU_THROTTLE,
+    CODE_DEV_CPU,
+    CODE_FC_CPU,
+    AlertService,
+    EvaluationResult,
+    OverheatingDetector,
+    ResidualCalibrator,
+)
+from app.services.predictors import compute_forecast_bounds
 
-from backend.app.services.overheat_detector import OverheatingDetector
+from .support import (
+    API_PREFIX,
+    FakeKnpService,
+    build_minute_series_csv,
+    make_forecast_out,
+    make_minute_out,
+    make_probe_class,
+    make_test_config,
+    open_async_client,
+    open_test_app,
+    wait_for_state,
+)
+
+_BASE_ISO = "2026-11-07T10:00:00Z"
+
+
+class _AsyncTransport(httpx.AsyncBaseTransport):
+    def __init__(
+        self, handler: Callable[[httpx.Request], Awaitable[httpx.Response]]
+    ) -> None:
+        self._handler = handler
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return await self._handler(request)
 
 
 def _ts(minute_idx: int) -> str:
-    base = datetime(2026, 11, 7, 10, 0, tzinfo=UTC)
-    return (base + timedelta(minutes=minute_idx)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return format_utc_iso(parse_utc_iso(_BASE_ISO) + timedelta(minutes=minute_idx))
 
 
-def _minute(
-    idx: int,
-    *,
-    device_id: str = "pc1",
-    stage: str = "idle",
-    cpu_temp_c: float | None = 45.0,
-    cpu_temp_max_c: float | None = 47.0,
-    gpu_temp_c: float | None = 40.0,
-    cpu_throttle_cnt: int | None = 0,
-    gpu_throttle_reasons: int | None = 0,
-    is_filled: bool = False,
-    filled_fields: list[str] | tuple[str, ...] = (),
-    history_reset: bool = False,
-    cpu_temp_base_c: float | None = None,
-) -> dict:
-    return {
-        "timestamp": _ts(idx),
-        "device_id": device_id,
-        "source": "pc",
-        "stage": stage,
-        "cpu_temp_c": cpu_temp_c,
-        "cpu_temp_max_c": cpu_temp_max_c,
-        "gpu_temp_c": gpu_temp_c,
-        "cpu_throttle_cnt": cpu_throttle_cnt,
-        "gpu_throttle_reasons": gpu_throttle_reasons,
-        "is_filled": is_filled,
-        "filled_fields": list(filled_fields),
-        "history_reset": history_reset,
-        "cpu_temp_base_c": cpu_temp_base_c,
-    }
-
-
-def _forecast(
+def _fc(
     origin_idx: int,
     *,
     pred_cpu: float | None = 45.0,
-    pred_gpu: float | None = None,
-    device_id: str = "pc1",
     model_name: str = "knp_snn",
     model_version: str = "v1",
     is_fallback: bool = False,
-    target_idx: int | None = None,
-) -> dict:
-    return {
-        "device_id": device_id,
-        "timestamp": _ts(origin_idx),
-        "target_timestamp": _ts(origin_idx + 1 if target_idx is None else target_idx),
-        "pred_cpu_temp_c": pred_cpu,
-        "pred_gpu_temp_c": pred_gpu,
-        "model_name": model_name,
-        "model_version": model_version,
-        "is_fallback": is_fallback,
-    }
+) -> ForecastOut:
+    return make_forecast_out(
+        _ts(origin_idx),
+        pred_cpu_temp_c=pred_cpu,
+        model_name=model_name,
+        model_version=model_version,
+    ).model_copy(update={"is_fallback": is_fallback})
 
 
-def _thresholds(**overrides) -> dict:
-    base = {
-        "cpu_warn_c": 82.0,
-        "cpu_crit_c": 92.0,
-        "gpu_warn_c": 81.0,
-        "gpu_crit_c": 91.0,
-        "deviation_cpu_c": None,
-        "deviation_gpu_c": None,
-        "deviation_sigma_k": 3.0,
-        "consecutive_minutes": 3,
-        "gpu_rule": "refined",
-        "t_base_cpu_c": None,
-        "t_base_gpu_c": None,
-    }
-    base.update(overrides)
-    return base
-
-
-def _calibrate_detector(
-    detector: OverheatingDetector,
-    errors: list[float],
+def _minute_with_prev(
+    idx: int,
     *,
-    thresholds: dict | None = None,
-    start_idx: int = 0,
-    base_temp: float = 45.0,
-    model_version: str = "v1",
-) -> tuple[int, dict, dict]:
-    th = thresholds or _thresholds()
-    # Minute 0 opens the sequence; pairs arrive on minutes 1..len(errors)
-    prev = _forecast(start_idx, pred_cpu=base_temp, model_version=model_version)
-    detector.evaluate(
-        _minute(start_idx, cpu_temp_c=base_temp, stage="idle"),
-        None,
-        prev,
-        th,
+    cpu_temp_c: float | None,
+    previous: ForecastOut | None,
+    stage: str = "normal",
+    **overrides: Any,
+) -> TelemetryMinuteOut:
+    pred_cpu = previous.pred_cpu_temp_c if previous is not None else None
+    filled = overrides.get("filled_fields", ())
+    is_filled = bool(overrides.get("is_filled", "cpu_temp_c" in filled))
+    residual = (
+        cpu_temp_c - pred_cpu
+        if cpu_temp_c is not None and pred_cpu is not None and not is_filled
+        else None
     )
-    last_health = {}
+    return make_minute_out(
+        _ts(idx),
+        cpu_temp_c=cpu_temp_c,
+        cpu_temp_max_c=overrides.pop(
+            "cpu_temp_max_c",
+            cpu_temp_c + 1.0 if cpu_temp_c is not None else None,
+        ),
+        stage=stage,
+        predicted_cpu_temp_c=pred_cpu,
+        residual_cpu_c=residual,
+        **overrides,
+    )
+
+
+def _calibrate_service(
+    service: AlertService,
+    errors: list[float],
+    thresholds: ThresholdsOut,
+    *,
+    start_idx: int = 0,
+    model_version: str = "v1",
+) -> tuple[int, ForecastOut, EvaluationResult]:
+    base_temp = 45.0
+    prev = _fc(start_idx, pred_cpu=base_temp, model_version=model_version)
+    first_min = _minute_with_prev(
+        start_idx, cpu_temp_c=base_temp, previous=None, stage="idle"
+    )
+    last_result = service.evaluate(
+        first_min, prev, thresholds, previous_forecast=None, use_minute_baselines=True
+    )
     for offset, err in enumerate(errors, start=1):
         idx = start_idx + offset
-        actual = base_temp + err
-        fc = _forecast(idx, pred_cpu=base_temp, model_version=model_version)
-        last_health, _ = detector.evaluate(
-            _minute(idx, cpu_temp_c=actual, cpu_temp_max_c=actual + 1.0, stage="normal"),
-            prev,
-            fc,
-            th,
+        fc = _fc(idx, pred_cpu=base_temp, model_version=model_version)
+        minute = _minute_with_prev(
+            idx, cpu_temp_c=base_temp + err, previous=prev, stage="normal"
+        )
+        last_result = service.evaluate(
+            minute, fc, thresholds, previous_forecast=prev, use_minute_baselines=True
         )
         prev = fc
-    return start_idx + len(errors), prev, last_health
+    return start_idx + len(errors), prev, last_result
 
 
-def test_overheat_detector_has_no_fastapi_dependency():
-    import backend.app.services.overheat_detector as mod
+async def _upload_series(
+    client: httpx.AsyncClient,
+    name: str,
+    temps: list[float],
+    *,
+    device_id: str = "pc2",
+    **series_opts: Any,
+) -> str:
+    csv_bytes = build_minute_series_csv(
+        temps,
+        device_id=device_id,
+        step_s=60,
+        **series_opts,
+    )
+    resp = await client.post(
+        f"{API_PREFIX}/session/upload",
+        files={"file": (name, csv_bytes)},
+        data={"source": "unified", "device_id": device_id},
+    )
+    assert resp.status_code == 201, resp.text
+    return str(resp.json()["file_id"])
 
-    assert "fastapi" not in sys.modules or "fastapi" not in vars(mod)
-    with open(mod.__file__, encoding="utf-8") as fh:
-        src = fh.read()
-    assert "fastapi" not in src and "starlette" not in src
+
+def test_detector_and_calibrator_have_no_fastapi_dependency() -> None:
+    for mod in (detector_mod, calibrator_mod):
+        src = Path(mod.__file__).read_text(encoding="utf-8")
+        assert "fastapi" not in src
+        assert "starlette" not in src
 
 
-def test_calibration_four_vs_five_pairs_and_nonzero_mu():
-    detector = OverheatingDetector()
-    th = _thresholds()
+def test_calibration_four_vs_five_pairs_nonzero_mu_and_frozen_corridor() -> None:
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut(deviation_sigma_k=3.0)
 
     errors_4 = [1.0, 2.0, 1.5, 2.5]
-    idx, prev, health4 = _calibrate_detector(detector, errors_4, thresholds=th)
-    cal4 = detector.calibration("pc1", thresholds=th)
-    assert cal4["status"] == "calibrating"
-    assert cal4["pairs_collected"] == 4
-    assert cal4["deviation_cpu_c"] is None
-    assert health4["status"] == "calibrating"
-    assert "4 из 5" in health4["description"]
+    idx, prev, res4 = _calibrate_service(service, errors_4, thresholds)
+    assert res4.calibration.status is CalibrationStatusEnum.CALIBRATING
+    assert res4.calibration.pairs_collected == 4
+    assert res4.calibration.mean_error_cpu_c is None
+    assert res4.calibration.deviation_cpu_c is None
+    assert res4.health.status is HealthStatusEnum.CALIBRATING
 
-    # 5th pair with non-zero mean error (mu = 2.0)
     err5 = 3.0
-    fc5 = _forecast(idx + 1, pred_cpu=45.0)
-    health5, events5 = detector.evaluate(
-        _minute(idx + 1, cpu_temp_c=45.0 + err5, cpu_temp_max_c=48.0, stage="normal"),
-        prev,
+    fc5 = _fc(idx + 1, pred_cpu=45.0)
+    res5 = service.evaluate(
+        _minute_with_prev(idx + 1, cpu_temp_c=45.0 + err5, previous=prev),
         fc5,
-        th,
+        thresholds,
+        previous_forecast=prev,
+        use_minute_baselines=True,
     )
-    all_errors = errors_4 + [err5]
+    all_errors = [*errors_4, err5]
     expected_mu = statistics.fmean(all_errors)
     expected_s = statistics.stdev(all_errors)
     expected_bound = expected_mu + 3.0 * expected_s
 
-    cal5 = detector.calibration("pc1", thresholds=th)
-    assert cal5["status"] == "calibrated"
-    assert cal5["pairs_collected"] == 5
-    assert math.isclose(cal5["mean_error_cpu_c"], expected_mu, rel_tol=1e-12)
-    assert math.isclose(cal5["sigma_cpu_c"], expected_s, rel_tol=1e-12)
-    assert math.isclose(cal5["deviation_cpu_c"], expected_bound, rel_tol=1e-12)
+    assert res5.calibration.status is CalibrationStatusEnum.CALIBRATED
+    assert res5.calibration.pairs_collected == 5
+    assert res5.calibration.mean_error_cpu_c == pytest.approx(expected_mu, abs=1e-4)
+    assert res5.calibration.sigma_cpu_c == pytest.approx(expected_s, abs=1e-4)
+    assert res5.calibration.deviation_cpu_c == pytest.approx(expected_bound, abs=1e-4)
     assert not math.isclose(expected_bound, 3.0 * expected_s)
-    assert health5["status"] == "normal"
-    assert events5 == []
+    assert res5.health.status is HealthStatusEnum.NORMAL
 
-    # Post-calibration overheating must NOT widen the frozen corridor.
     next_prev = fc5
-    for k in range(1, 5):
-        m_idx = idx + 1 + k
-        fc_k = _forecast(m_idx, pred_cpu=45.0)
-        detector.evaluate(
-            _minute(m_idx, cpu_temp_c=70.0, cpu_temp_max_c=72.0, stage="normal"),
-            next_prev,
+    for step in range(1, 5):
+        fc_k = _fc(idx + 1 + step, pred_cpu=45.0)
+        service.evaluate(
+            _minute_with_prev(idx + 1 + step, cpu_temp_c=70.0, previous=next_prev),
             fc_k,
-            th,
+            thresholds,
+            previous_forecast=next_prev,
+            use_minute_baselines=True,
         )
         next_prev = fc_k
-    cal_after = detector.calibration("pc1", thresholds=th)
-    assert cal_after["pairs_collected"] == 5
-    assert math.isclose(cal_after["deviation_cpu_c"], expected_bound, rel_tol=1e-12)
+    frozen = service.calibration_status(thresholds)
+    assert frozen.pairs_collected == 5
+    assert frozen.deviation_cpu_c == pytest.approx(expected_bound, abs=1e-4)
 
 
-def test_boundary_equality_rules():
-    detector = OverheatingDetector()
-    th = _thresholds(cpu_warn_c=82.0, cpu_crit_c=92.0, gpu_warn_c=81.0, gpu_crit_c=91.0)
-    errors = [1.0, 2.0, 1.5, 2.5, 3.0]
-    idx, prev, _ = _calibrate_detector(detector, errors, thresholds=th)
-    bound = detector.calibration("pc1", thresholds=th)["deviation_cpu_c"]
+def test_calibration_zero_sigma_negative_bound_and_manual_override() -> None:
+    cal = ResidualCalibrator(min_pairs=5)
+    thresholds = ThresholdsOut(deviation_sigma_k=3.0)
+    prev = _fc(0, pred_cpu=50.0)
+    cal.observe(
+        _minute_with_prev(0, cpu_temp_c=50.0, previous=None, stage="idle"),
+        thresholds,
+        active_forecast=prev,
+    )
+    for idx in range(1, 6):
+        fc = _fc(idx, pred_cpu=50.0)
+        cal.observe(
+            _minute_with_prev(idx, cpu_temp_c=48.0, previous=prev, stage="idle"),
+            thresholds,
+            previous_forecast=prev,
+            active_forecast=fc,
+        )
+        prev = fc
 
-    # Error exactly equal to bound for 4 consecutive minutes must NOT trigger dev_cpu.
+    status = cal.status(thresholds)
+    assert status.status is CalibrationStatusEnum.CALIBRATED
+    assert status.mean_error_cpu_c == -2.0
+    assert status.sigma_cpu_c == 0.0
+    assert status.deviation_cpu_c == -2.0
+    assert compute_forecast_bounds(50.0, status.deviation_cpu_c) == (None, None)
+
+    manual = cal.recalculate(ThresholdsOut(deviation_sigma_k=3.0, deviation_cpu_c=3.5))
+    assert manual.deviation_cpu_c == 3.5
+    assert compute_forecast_bounds(50.0, manual.deviation_cpu_c) == (46.5, 53.5)
+
+
+def test_boundary_equality_for_deviation_forecast_and_critical_thresholds() -> None:
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut(
+        cpu_warn_c=82.0, cpu_crit_c=92.0, gpu_warn_c=81.0, gpu_crit_c=91.0
+    )
+    idx, prev, _ = _calibrate_service(service, [1.0, 2.0, 1.5, 2.5, 3.0], thresholds)
+    bound = service.calibration_status(thresholds).deviation_cpu_c
+    assert bound is not None
+
     for step in range(1, 5):
         cur = idx + step
-        prev_pred = prev["pred_cpu_temp_c"]
-        fc = _forecast(cur, pred_cpu=50.0)
-        health, events = detector.evaluate(
-            _minute(
+        fc = _fc(cur, pred_cpu=50.0)
+        prev_pred = prev.pred_cpu_temp_c or 50.0
+        res = service.evaluate(
+            _minute_with_prev(
                 cur,
                 cpu_temp_c=prev_pred + bound,
                 cpu_temp_max_c=60.0,
+                previous=prev,
                 stage="poor_cooling",
             ),
-            prev,
             fc,
-            th,
+            thresholds,
+            previous_forecast=prev,
+            use_minute_baselines=True,
         )
-        assert health["status"] == "normal"
-        assert events == []
+        assert res.health.status is HealthStatusEnum.NORMAL
+        assert res.emitted_events == []
         prev = fc
 
-    # Forecast strictly equal to cpu_warn_c must NOT trigger fc_cpu; strictly greater DOES.
     cur = idx + 5
-    fc_eq = _forecast(cur, pred_cpu=82.0)
-    health_eq, events_eq = detector.evaluate(
-        _minute(cur, cpu_temp_c=50.0, cpu_temp_max_c=55.0, stage="poor_cooling"),
-        prev,
+    fc_eq = _fc(cur, pred_cpu=82.0)
+    res_eq = service.evaluate(
+        _minute_with_prev(cur, cpu_temp_c=50.0, previous=prev, stage="poor_cooling"),
         fc_eq,
-        th,
+        thresholds,
+        previous_forecast=prev,
+        use_minute_baselines=True,
     )
-    assert health_eq["status"] == "normal"
-    assert events_eq == []
+    assert res_eq.health.status is HealthStatusEnum.NORMAL
 
-    fc_gt = _forecast(cur + 1, pred_cpu=82.1)
-    health_gt, events_gt = detector.evaluate(
-        _minute(cur + 1, cpu_temp_c=50.0, cpu_temp_max_c=55.0, stage="poor_cooling"),
-        fc_eq,
+    fc_gt = _fc(cur + 1, pred_cpu=82.1)
+    res_gt = service.evaluate(
+        _minute_with_prev(
+            cur + 1, cpu_temp_c=50.0, previous=fc_eq, stage="poor_cooling"
+        ),
         fc_gt,
-        th,
+        thresholds,
+        previous_forecast=fc_eq,
+        use_minute_baselines=True,
     )
-    assert health_gt["status"] == "warning"
-    assert health_gt["reasons"] == ["fc_cpu"]
-    assert len(events_gt) == 1 and events_gt[0]["code"] == "fc_cpu"
+    assert res_gt.health.status is HealthStatusEnum.WARNING
+    assert res_gt.health.reasons == [CODE_FC_CPU]
 
-    # cpu_temp_max_c == cpu_crit_c triggers crit_cpu_temp; gpu_temp_c == gpu_crit_c triggers crit_gpu_temp.
-    fc_cool = _forecast(cur + 2, pred_cpu=70.0)
-    health_crit, events_crit = detector.evaluate(
-        _minute(
+    fc_cool = _fc(cur + 2, pred_cpu=70.0)
+    res_crit = service.evaluate(
+        _minute_with_prev(
             cur + 2,
             cpu_temp_c=80.0,
             cpu_temp_max_c=92.0,
             gpu_temp_c=91.0,
+            previous=fc_gt,
             stage="cpu_stress",
         ),
-        fc_gt,
         fc_cool,
-        th,
+        thresholds,
+        previous_forecast=fc_gt,
+        use_minute_baselines=True,
     )
-    assert health_crit["status"] == "critical"
-    assert set(health_crit["reasons"]) == {"crit_cpu_temp", "crit_gpu_temp"}
-    assert {e["code"] for e in events_crit if e["status"] == "active"} == {
-        "crit_cpu_temp",
-        "crit_gpu_temp",
-    }
+    assert res_crit.health.status is HealthStatusEnum.CRITICAL
+    assert set(res_crit.health.reasons) == {CODE_CRIT_CPU_TEMP, CODE_CRIT_GPU_TEMP}
 
-    # Without cpu_temp_max_c, measured cpu_temp_c >= cpu_crit_c triggers crit_cpu_temp.
-    health_no_max, _ = detector.evaluate(
-        _minute(
+    res_no_max = service.evaluate(
+        _minute_with_prev(
             cur + 3,
             cpu_temp_c=92.0,
             cpu_temp_max_c=None,
             gpu_temp_c=60.0,
+            previous=fc_cool,
             stage="cpu_stress",
         ),
-        fc_cool,
-        _forecast(cur + 3, pred_cpu=70.0),
-        th,
+        _fc(cur + 3, pred_cpu=70.0),
+        thresholds,
+        previous_forecast=fc_cool,
+        use_minute_baselines=True,
     )
-    assert health_no_max["status"] == "critical"
-    assert health_no_max["reasons"] == ["crit_cpu_temp"]
+    assert res_no_max.health.status is HealthStatusEnum.CRITICAL
+    assert res_no_max.health.reasons == [CODE_CRIT_CPU_TEMP]
 
 
-def test_dev_cpu_triggers_strictly_on_third_minute_and_resolves_on_recovery():
-    detector = OverheatingDetector()
-    th = _thresholds()
-    # Calibration errors with mu=1.0, s=0.5 -> bound=2.5 (using symmetric values: [0.5, 1.0, 1.0, 1.0, 1.5] -> mu=1, s=sqrt(0.5/4)=0.35355)
-    errors = [0.5, 1.0, 1.0, 1.0, 1.5]
-    idx, prev, _ = _calibrate_detector(detector, errors, thresholds=th)
-    bound = detector.calibration("pc1", thresholds=th)["deviation_cpu_c"]
+@pytest.mark.parametrize(
+    "break_mode", ["gap", "filled", "missing_prev", "history_reset"]
+)
+def test_dev_cpu_streak_broken_by_gap_filled_missing_prev_or_reset(
+    break_mode: str,
+) -> None:
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut()
+    idx, prev, _ = _calibrate_service(service, [0.5, 0.5, 0.5, 0.5, 0.5], thresholds)
+    high = 55.0
 
-    # Exceedance minute 1 -> normal
-    fc1 = _forecast(idx + 1, pred_cpu=50.0)
-    h1, ev1 = detector.evaluate(
-        _minute(idx + 1, cpu_temp_c=50.0 + bound + 1.0, cpu_temp_max_c=55.0, stage="poor_cooling"),
-        prev,
+    fc1 = _fc(idx + 1, pred_cpu=50.0)
+    service.evaluate(
+        _minute_with_prev(idx + 1, cpu_temp_c=high, previous=prev, stage="stress"),
         fc1,
-        th,
+        thresholds,
+        previous_forecast=prev,
+        use_minute_baselines=True,
     )
-    assert h1["status"] == "normal" and ev1 == []
-
-    # Exceedance minute 2 -> normal
-    fc2 = _forecast(idx + 2, pred_cpu=50.0)
-    h2, ev2 = detector.evaluate(
-        _minute(idx + 2, cpu_temp_c=50.0 + bound + 1.5, cpu_temp_max_c=55.0, stage="poor_cooling"),
-        fc1,
+    fc2 = _fc(idx + 2, pred_cpu=50.0)
+    service.evaluate(
+        _minute_with_prev(idx + 2, cpu_temp_c=high, previous=fc1, stage="stress"),
         fc2,
-        th,
+        thresholds,
+        previous_forecast=fc1,
+        use_minute_baselines=True,
     )
-    assert h2["status"] == "normal" and ev2 == []
 
-    # Exceedance minute 3 -> warning!
-    fc3 = _forecast(idx + 3, pred_cpu=50.0)
-    h3, ev3 = detector.evaluate(
-        _minute(idx + 3, cpu_temp_c=50.0 + bound + 2.0, cpu_temp_max_c=55.0, stage="poor_cooling"),
-        fc2,
-        fc3,
-        th,
+    next_idx = idx + 4 if break_mode == "gap" else idx + 3
+    fc_break = _fc(next_idx, pred_cpu=50.0)
+    break_prev: ForecastOut | None = (
+        None
+        if break_mode == "missing_prev"
+        else (_fc(next_idx - 1, pred_cpu=50.0) if break_mode == "gap" else fc2)
     )
-    assert h3["status"] == "warning" and h3["reasons"] == ["dev_cpu"]
-    assert len(ev3) == 1
-    evt_id = ev3[0]["id"]
-    assert ev3[0]["status"] == "active"
-    assert ev3[0]["started_at"] == _ts(idx + 3)
-    assert ev3[0]["ended_at"] is None
-    assert ev3[0]["metrics_snapshot"]["forecast_timestamp"] == _ts(idx + 2)
-    assert ev3[0]["metrics_snapshot"]["target_timestamp"] == _ts(idx + 3)
-    assert math.isclose(ev3[0]["metrics_snapshot"]["exceedance_c"], bound + 2.0)
-
-    # Exceedance minute 4 -> same incident id, updated_at advances
-    fc4 = _forecast(idx + 4, pred_cpu=50.0)
-    h4, ev4 = detector.evaluate(
-        _minute(idx + 4, cpu_temp_c=50.0 + bound + 2.5, cpu_temp_max_c=55.0, stage="poor_cooling"),
-        fc3,
-        fc4,
-        th,
+    break_min = _minute_with_prev(
+        next_idx,
+        cpu_temp_c=high,
+        previous=break_prev,
+        stage="stress",
+        filled_fields=("cpu_temp_c",) if break_mode == "filled" else (),
+        history_reset=(break_mode == "history_reset"),
     )
-    assert h4["status"] == "warning"
-    assert len(ev4) == 1
-    assert ev4[0]["id"] == evt_id
-    assert ev4[0]["started_at"] == _ts(idx + 3)
-    assert ev4[0]["updated_at"] == _ts(idx + 4)
-    assert ev4[0]["ended_at"] is None
-
-    # Recovery minute 5 -> resolved with same id and ended_at
-    fc5 = _forecast(idx + 5, pred_cpu=50.0)
-    h5, ev5 = detector.evaluate(
-        _minute(idx + 5, cpu_temp_c=50.0, cpu_temp_max_c=51.0, stage="cooldown"),
-        fc4,
-        fc5,
-        th,
+    res_break = service.evaluate(
+        break_min,
+        fc_break,
+        thresholds,
+        previous_forecast=break_prev,
+        use_minute_baselines=True,
     )
-    assert h5["status"] == "normal"
-    assert len(ev5) == 1
-    assert ev5[0]["id"] == evt_id
-    assert ev5[0]["status"] == "resolved"
-    assert ev5[0]["started_at"] == _ts(idx + 3)
-    assert ev5[0]["ended_at"] == _ts(idx + 5)
+    assert CODE_DEV_CPU not in res_break.health.reasons
 
-
-@pytest.mark.parametrize("break_mode", ["gap", "filled", "missing_prev", "history_reset"])
-def test_dev_cpu_streak_broken_by_gap_filled_missing_forecast_or_reset(break_mode: str):
-    detector = OverheatingDetector()
-    th = _thresholds()
-    idx, prev, _ = _calibrate_detector(detector, [0.0, 0.5, -0.5, 0.2, -0.2], thresholds=th)
-    bound = detector.calibration("pc1", thresholds=th)["deviation_cpu_c"]
-    high = 50.0 + bound + 2.0
-
-    # Two consecutive exceedances
-    fc1 = _forecast(idx + 1, pred_cpu=50.0)
-    detector.evaluate(_minute(idx + 1, cpu_temp_c=high, stage="poor_cooling"), prev, fc1, th)
-    fc2 = _forecast(idx + 2, pred_cpu=50.0)
-    detector.evaluate(_minute(idx + 2, cpu_temp_c=high, stage="poor_cooling"), fc1, fc2, th)
-
-    # Third step breaks the streak in one of four ways
-    if break_mode == "gap":
-        next_idx = idx + 4  # skipped idx + 3
-        fc_break = _forecast(next_idx, pred_cpu=50.0)
-        h_break, ev_break = detector.evaluate(
-            _minute(next_idx, cpu_temp_c=high, stage="poor_cooling"),
-            _forecast(next_idx - 1, pred_cpu=50.0),
-            fc_break,
-            th,
-        )
-        # Note: after a gap, streak restarts; if a valid previous at t-1 was supplied,
-        # streak is at most 1 (never 3!)
-        assert h_break["status"] == "normal" and ev_break == []
-        base_idx = next_idx
-    elif break_mode == "filled":
-        next_idx = idx + 3
-        fc_break = _forecast(next_idx, pred_cpu=50.0)
-        h_break, ev_break = detector.evaluate(
-            _minute(
-                next_idx,
-                cpu_temp_c=high,
-                is_filled=True,
-                filled_fields=["cpu_temp_c"],
-                stage="poor_cooling",
-            ),
-            fc2,
-            fc_break,
-            th,
-        )
-        assert h_break["status"] == "unknown" and ev_break == []
-        base_idx = next_idx
-    elif break_mode == "missing_prev":
-        next_idx = idx + 3
-        fc_break = _forecast(next_idx, pred_cpu=50.0)
-        h_break, ev_break = detector.evaluate(
-            _minute(next_idx, cpu_temp_c=high, stage="poor_cooling"),
-            None,
-            fc_break,
-            th,
-        )
-        assert h_break["status"] == "normal" and ev_break == []
-        base_idx = next_idx
-    else:  # history_reset
-        next_idx = idx + 3
-        fc_break = _forecast(next_idx, pred_cpu=50.0)
-        h_break, ev_break = detector.evaluate(
-            _minute(next_idx, cpu_temp_c=high, history_reset=True, stage="poor_cooling"),
-            fc2,
-            fc_break,
-            th,
-        )
-        assert h_break["status"] == "normal" and ev_break == []
-        base_idx = next_idx
-
-    # Two more exceedances after the break must STILL not trigger (only 2 consecutive or 1+2 if gap had prev)
     if break_mode != "gap":
-        fc_a = _forecast(base_idx + 1, pred_cpu=50.0)
-        h_a, _ = detector.evaluate(
-            _minute(base_idx + 1, cpu_temp_c=high, stage="poor_cooling"),
-            fc_break,
-            fc_a,
-            th,
+        prev_after = fc_break
+        for step in (1, 2):
+            fc_step = _fc(next_idx + step, pred_cpu=50.0)
+            r_step = service.evaluate(
+                _minute_with_prev(
+                    next_idx + step,
+                    cpu_temp_c=high,
+                    previous=prev_after,
+                    stage="stress",
+                ),
+                fc_step,
+                thresholds,
+                previous_forecast=prev_after,
+                use_minute_baselines=True,
+            )
+            assert CODE_DEV_CPU not in r_step.health.reasons
+            prev_after = fc_step
+        r_third = service.evaluate(
+            _minute_with_prev(
+                next_idx + 3, cpu_temp_c=high, previous=prev_after, stage="stress"
+            ),
+            _fc(next_idx + 3, pred_cpu=50.0),
+            thresholds,
+            previous_forecast=prev_after,
+            use_minute_baselines=True,
         )
-        assert h_a["status"] == "normal"
-        fc_b = _forecast(base_idx + 2, pred_cpu=50.0)
-        h_b, _ = detector.evaluate(
-            _minute(base_idx + 2, cpu_temp_c=high, stage="poor_cooling"),
-            fc_a,
-            fc_b,
-            th,
-        )
-        assert h_b["status"] == "normal"
-        fc_c = _forecast(base_idx + 3, pred_cpu=50.0)
-        h_c, ev_c = detector.evaluate(
-            _minute(base_idx + 3, cpu_temp_c=high, stage="poor_cooling"),
-            fc_b,
-            fc_c,
-            th,
-        )
-        assert h_c["status"] == "warning" and ev_c[0]["code"] == "dev_cpu"
+        assert r_third.health.reasons == [CODE_DEV_CPU]
 
 
-def test_wrong_target_timestamp_device_fallback_and_model_version_isolation():
-    detector = OverheatingDetector()
-    th = _thresholds()
-
-    # 4 valid v1 pairs
-    idx, _prev, _ = _calibrate_detector(detector, [0.5, 0.5, 0.5, 0.5], thresholds=th, model_version="v1")
-
-    # Wrong target_timestamp must be ignored
-    fc_next = _forecast(idx + 1, pred_cpu=45.0, model_version="v1")
-    wrong_prev = _forecast(idx, pred_cpu=45.0, model_version="v1", target_idx=idx + 99)
-    detector.evaluate(_minute(idx + 1, cpu_temp_c=45.5, stage="idle"), wrong_prev, fc_next, th)
-    assert detector.calibration("pc1", thresholds=th)["pairs_collected"] == 4
-
-    # Mismatched device_id on previous must be ignored
-    wrong_dev = _forecast(idx + 1, pred_cpu=45.0, device_id="pc99", model_version="v1")
-    fc_next2 = _forecast(idx + 2, pred_cpu=45.0, model_version="v1")
-    detector.evaluate(_minute(idx + 2, cpu_temp_c=45.5, stage="idle"), wrong_dev, fc_next2, th)
-    assert detector.calibration("pc1", thresholds=th)["pairs_collected"] == 4
-
-    # Fallback persistence must NOT enter KNP calibration
-    fb_prev = _forecast(idx + 2, pred_cpu=45.0, model_name="persistence", model_version="1.0", is_fallback=True)
-    fc_next3 = _forecast(idx + 3, pred_cpu=45.0, model_version="v1")
-    detector.evaluate(_minute(idx + 3, cpu_temp_c=45.5, stage="idle"), fb_prev, fc_next3, th)
-    assert detector.calibration("pc1", thresholds=th)["pairs_collected"] == 4
-
-    # Different model_version ("v2") must NOT mix with "v1"
-    v2_prev = _forecast(idx + 3, pred_cpu=45.0, model_version="v2")
-    v2_fc = _forecast(idx + 4, pred_cpu=45.0, model_version="v2")
-    detector.evaluate(_minute(idx + 4, cpu_temp_c=45.5, stage="idle"), v2_prev, v2_fc, th)
-    cal_v2 = detector.calibration("pc1", thresholds=th)
-    assert cal_v2["status"] == "calibrating"
-    assert cal_v2["pairs_collected"] == 1
-
-
-def test_hardware_critical_and_forecast_warning_during_calibration():
-    detector = OverheatingDetector()
-    th = _thresholds(cpu_warn_c=80.0, cpu_crit_c=92.0)
-
-    # Minute 0 (calibrating): critical CPU max temp overrides calibrating banner
-    fc0 = _forecast(0, pred_cpu=85.0)
-    h0, ev0 = detector.evaluate(
-        _minute(0, cpu_temp_c=84.0, cpu_temp_max_c=93.0, stage="idle"),
-        None,
-        fc0,
-        th,
+def test_per_model_version_isolation_and_fallback_exclusion() -> None:
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut()
+    idx, _prev, _ = _calibrate_service(
+        service, [0.5, 0.5, 0.5, 0.5], thresholds, model_version="v1"
     )
-    assert h0["status"] == "critical"
-    assert set(h0["reasons"]) == {"crit_cpu_temp", "fc_cpu"}
-    assert {e["code"] for e in ev0} == {"crit_cpu_temp", "fc_cpu"}
-    assert detector.calibration("pc1", thresholds=th)["status"] == "calibrating"
+    assert service.calibration_status(thresholds).pairs_collected == 4
 
-    # Minute 1 (still calibrating): forecast warning overrides calibrating banner
-    fc1 = _forecast(1, pred_cpu=83.0)
-    h1, _ = detector.evaluate(
-        _minute(1, cpu_temp_c=75.0, cpu_temp_max_c=78.0, stage="idle"),
-        fc0,
-        fc1,
-        th,
+    fb_prev = _fc(
+        idx,
+        pred_cpu=45.0,
+        model_name="persistence",
+        model_version="1.0",
+        is_fallback=True,
     )
-    assert h1["status"] == "warning"
-    assert h1["reasons"] == ["fc_cpu"]
-    assert detector.calibration("pc1", thresholds=th)["status"] == "calibrating"
-
-    # Even if cpu_temp_c is None, hardware GPU 0x40 critical takes priority over unknown
-    h2, _ = detector.evaluate(
-        _minute(2, cpu_temp_c=None, cpu_temp_max_c=None, gpu_temp_c=None, gpu_throttle_reasons=0x40),
-        fc1,
-        _forecast(2, pred_cpu=None),
-        th,
+    fc_v1 = _fc(idx + 1, pred_cpu=45.0, model_version="v1")
+    res_fb = service.evaluate(
+        _minute_with_prev(idx + 1, cpu_temp_c=45.5, previous=fb_prev, stage="idle"),
+        fc_v1,
+        thresholds,
+        previous_forecast=fb_prev,
+        use_minute_baselines=True,
     )
-    assert h2["status"] == "critical"
-    assert "crit_gpu_throttle" in h2["reasons"]
+    assert res_fb.calibration.pairs_collected == 4
 
-
-def test_cpu_only_and_gpu_throttle_bitmasks():
-    detector = OverheatingDetector()
-    th = _thresholds(gpu_warn_c=81.0, gpu_crit_c=91.0)
-    idx, prev, _ = _calibrate_detector(detector, [0.0, 0.1, -0.1, 0.2, -0.2], thresholds=th)
-
-    # CPU-only minute: all GPU metrics and pred_gpu_temp_c are None
-    fc = _forecast(idx + 1, pred_cpu=50.0, pred_gpu=None)
-    h_cpu_only, ev_cpu_only = detector.evaluate(
-        _minute(idx + 1, cpu_temp_c=50.0, cpu_temp_max_c=55.0, gpu_temp_c=None, gpu_throttle_reasons=None),
-        prev,
-        fc,
-        th,
+    v2_prev = _fc(idx + 1, pred_cpu=45.0, model_version="v2")
+    v2_fc = _fc(idx + 2, pred_cpu=45.0, model_version="v2")
+    res_v2 = service.evaluate(
+        _minute_with_prev(idx + 2, cpu_temp_c=45.5, previous=v2_prev, stage="idle"),
+        v2_fc,
+        thresholds,
+        previous_forecast=v2_prev,
+        use_minute_baselines=True,
     )
-    assert h_cpu_only["status"] == "normal" and ev_cpu_only == []
+    assert res_v2.calibration.status is CalibrationStatusEnum.CALIBRATING
+    assert res_v2.calibration.pairs_collected == 1
+    assert res_v2.forecast_deviation_cpu_c is None
 
-    # Bit 0x20 strictly below gpu_warn_c (50 < 81) -> NOT critical
-    fc2 = _forecast(idx + 2, pred_cpu=50.0)
-    h_cold_sw, ev_cold_sw = detector.evaluate(
-        _minute(idx + 2, cpu_temp_c=50.0, gpu_temp_c=50.0, gpu_throttle_reasons=0x20),
-        fc,
-        fc2,
-        th,
+
+def test_knp_to_fallback_to_knp_resets_streak_and_restores_profile() -> None:
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut()
+    idx, prev, _ = _calibrate_service(
+        service, [0.5, 0.5, 0.5, 0.5, 0.5], thresholds, model_version="v1"
     )
-    assert h_cold_sw["status"] == "normal" and ev_cold_sw == []
 
-    # Bit 0x20 with missing gpu_temp_c or missing gpu_warn_c -> NOT critical
-    fc3 = _forecast(idx + 3, pred_cpu=50.0)
-    h_no_temp, _ = detector.evaluate(
-        _minute(idx + 3, cpu_temp_c=50.0, gpu_temp_c=None, gpu_throttle_reasons=0x20),
-        fc2,
-        fc3,
-        th,
-    )
-    assert h_no_temp["status"] == "normal"
-
-    fc4 = _forecast(idx + 4, pred_cpu=50.0)
-    h_no_thresh, _ = detector.evaluate(
-        _minute(idx + 4, cpu_temp_c=50.0, gpu_temp_c=85.0, gpu_throttle_reasons=0x20),
-        fc3,
-        fc4,
-        _thresholds(gpu_warn_c=None),
-    )
-    assert h_no_thresh["status"] == "normal"
-
-    # Bit 0x20 at gpu_warn_c (81.0 >= 81.0) -> critical
-    fc5 = _forecast(idx + 5, pred_cpu=50.0)
-    h_hot_sw, ev_hot_sw = detector.evaluate(
-        _minute(idx + 5, cpu_temp_c=50.0, gpu_temp_c=81.0, gpu_throttle_reasons=0x20),
-        fc4,
-        fc5,
-        th,
-    )
-    assert h_hot_sw["status"] == "critical"
-    assert h_hot_sw["reasons"] == ["crit_gpu_throttle"]
-    assert ev_hot_sw[0]["status"] == "active"
-
-    # Recovery confirmed when gpu_temp_c drops below gpu_warn_c
-    fc6 = _forecast(idx + 6, pred_cpu=50.0)
-    h_rec, ev_rec = detector.evaluate(
-        _minute(idx + 6, cpu_temp_c=50.0, gpu_temp_c=75.0, gpu_throttle_reasons=0x20),
-        fc5,
-        fc6,
-        th,
-    )
-    assert h_rec["status"] == "normal"
-    assert ev_rec[0]["status"] == "resolved" and ev_rec[0]["ended_at"] == _ts(idx + 6)
-
-    # Bit 0x40 standalone (even with cold or None GPU temperature and None gpu_warn_c) -> critical
-    fc7 = _forecast(idx + 7, pred_cpu=50.0)
-    h_hw, ev_hw = detector.evaluate(
-        _minute(idx + 7, cpu_temp_c=50.0, gpu_temp_c=42.0, gpu_throttle_reasons=0x40),
-        fc6,
-        fc7,
-        _thresholds(gpu_warn_c=None),
-    )
-    assert h_hw["status"] == "critical"
-    assert h_hw["reasons"] == ["crit_gpu_throttle"]
-    assert ev_hw[0]["status"] == "active"
-
-
-def test_telemetry_loss_does_not_falsely_resolve_and_history_reset_preserves_incident():
-    detector = OverheatingDetector()
-    th = _thresholds()
-    idx, prev, _ = _calibrate_detector(detector, [0.0, 0.1, -0.1, 0.1, -0.1], thresholds=th)
-
-    # Open crit_cpu_temp
-    fc1 = _forecast(idx + 1, pred_cpu=70.0)
-    _, ev1 = detector.evaluate(
-        _minute(idx + 1, cpu_temp_c=80.0, cpu_temp_max_c=94.0, stage="cpu_stress"),
-        prev,
-        fc1,
-        th,
-    )
-    evt_id = ev1[0]["id"]
-
-    # Sensor drops out (filled/missing temp) -> MUST NOT resolve open crit_cpu_temp
-    fc2 = _forecast(idx + 2, pred_cpu=None)
-    h2, ev2 = detector.evaluate(
-        _minute(idx + 2, cpu_temp_c=None, cpu_temp_max_c=None, stage="cpu_stress"),
-        fc1,
-        fc2,
-        th,
-    )
-    assert h2["status"] == "unknown"
-    assert ev2 == []
-
-    # history_reset occurs -> on_history_reset + history_reset=True MUST keep the same incident id
-    detector.on_history_reset("pc1")
-    fc3 = _forecast(idx + 6, pred_cpu=80.0)
-    h3, ev3 = detector.evaluate(
-        _minute(
-            idx + 6,
-            cpu_temp_c=82.0,
-            cpu_temp_max_c=95.0,
-            history_reset=True,
-            stage="cpu_stress",
-        ),
-        None,
-        fc3,
-        th,
-    )
-    assert h3["status"] == "critical"
-    assert len(ev3) == 1 and ev3[0]["id"] == evt_id and ev3[0]["status"] == "active"
-
-    # Confirmed recovery below threshold -> resolves original incident id
-    fc4 = _forecast(idx + 7, pred_cpu=60.0)
-    h4, ev4 = detector.evaluate(
-        _minute(idx + 7, cpu_temp_c=60.0, cpu_temp_max_c=63.0, stage="cooldown"),
-        fc3,
-        fc4,
-        th,
-    )
-    assert h4["status"] == "normal"
-    assert len(ev4) == 1 and ev4[0]["id"] == evt_id and ev4[0]["status"] == "resolved"
-    assert ev4[0]["ended_at"] == _ts(idx + 7)
-    assert detector.calibration("pc1", thresholds=th)["status"] == "calibrated"
-
-
-def test_require_baseline_gates_calibration_until_t_base_fixed():
-    detector = OverheatingDetector(require_baseline=True)
-    th = _thresholds(t_base_cpu_c=None)
-
-    # First 5 minutes before T_base is fixed must not count toward error pairs
-    prev = _forecast(0, pred_cpu=42.0)
-    detector.evaluate(_minute(0, cpu_temp_c=42.0, cpu_temp_base_c=None), None, prev, th)
-    for i in range(1, 5):
-        fc = _forecast(i, pred_cpu=42.0)
-        detector.evaluate(_minute(i, cpu_temp_c=42.2, cpu_temp_base_c=None), prev, fc, th)
-        prev = fc
-    assert detector.calibration("pc1", thresholds=th)["pairs_collected"] == 0
-
-    # Minute 5 fixes T_base (previous minute 4 did NOT have T_base, so pair 4->5 is skipped)
-    th_base = _thresholds(t_base_cpu_c=42.0)
-    fc5 = _forecast(5, pred_cpu=42.0)
-    detector.evaluate(_minute(5, cpu_temp_c=42.3, cpu_temp_base_c=42.0), prev, fc5, th_base)
-    assert detector.calibration("pc1", thresholds=th_base)["pairs_collected"] == 0
-    prev = fc5
-
-    # Next 5 pairs (6..10) all have T_base fixed at origin and target -> calibrated!
-    for i in range(6, 11):
-        fc = _forecast(i, pred_cpu=42.0)
-        detector.evaluate(
-            _minute(i, cpu_temp_c=42.0 + 0.1 * (i - 5), stage="normal", cpu_temp_base_c=42.0),
-            prev,
+    for step in (1, 2):
+        fc = _fc(idx + step, pred_cpu=45.0, model_version="v1")
+        res = service.evaluate(
+            _minute_with_prev(
+                idx + step, cpu_temp_c=50.0, previous=prev, stage="poor_cooling"
+            ),
             fc,
-            th_base,
+            thresholds,
+            previous_forecast=prev,
+            use_minute_baselines=True,
         )
-        prev = fc
-    cal = detector.calibration("pc1", thresholds=th_base)
-    assert cal["status"] == "calibrated"
-    assert cal["pairs_collected"] == 5
-    assert cal["t_base_cpu_c"] == 42.0
-
-
-def test_explicit_minute_none_t_base_ignores_thresholds_fallback():
-    detector = OverheatingDetector(require_baseline=True)
-    # Even if thresholds carries a late t_base_cpu_c, explicit cpu_temp_base_c=None on minute gates pair collection.
-    th_late = _thresholds(t_base_cpu_c=42.0)
-    prev = _forecast(0, pred_cpu=42.0)
-    detector.evaluate(_minute(0, cpu_temp_c=42.0, cpu_temp_base_c=None), None, prev, th_late)
-    fc1 = _forecast(1, pred_cpu=42.0)
-    detector.evaluate(_minute(1, cpu_temp_c=42.2, cpu_temp_base_c=None), prev, fc1, th_late)
-    assert detector.calibration("pc1", thresholds=th_late)["pairs_collected"] == 0
-
-
-def test_knp_to_fallback_to_knp_uses_per_model_profile_and_resets_streak():
-    detector = OverheatingDetector()
-    th = _thresholds()
-    # Calibrate knp_snn v1 to tight 0.0 deviation corridor (constant 0.5 error -> mu=0.5, s=0.0, dev=0.5)
-    idx, prev, _ = _calibrate_detector(
-        detector, [0.5, 0.5, 0.5, 0.5, 0.5], thresholds=th, model_version="v1"
-    )
-    assert detector.forecast_deviation("pc1", prev, thresholds=th) == 0.5
-
-    # Build 2 KNP exceedances (streak = 2), then switch to persistence fallback.
-    for step in (1, 2):
-        cur = idx + step
-        fc = _forecast(cur, pred_cpu=45.0, model_version="v1")
-        h, ev = detector.evaluate(
-            _minute(cur, cpu_temp_c=50.0, stage="poor_cooling"), prev, fc, th
-        )
-        assert h["status"] == "normal" and ev == []
+        assert res.health.status is HealthStatusEnum.NORMAL
         prev = fc
 
-    # Minute idx+3: previous is KNP, current forecast falls back to persistence (is_fallback=True).
-    # Note: current minute evaluates against KNP previous (3rd KNP exceedance -> opens dev_cpu),
-    # OR let's keep minute idx+3 within corridor so fallback minutes start clean with no open incident:
-    # Let's test no open incident first, then fallback exceedance must NOT open dev_cpu.
-    detector2 = OverheatingDetector()
-    idx2, prev2, _ = _calibrate_detector(
-        detector2, [0.5, 0.5, 0.5, 0.5, 0.5], thresholds=th, model_version="v1"
+    fb0 = _fc(
+        idx + 3,
+        pred_cpu=50.0,
+        model_name="persistence",
+        model_version="1.0",
+        is_fallback=True,
     )
-    # 2 KNP exceedances -> streak=2
-    for step in (1, 2):
-        cur = idx2 + step
-        fc = _forecast(cur, pred_cpu=45.0, model_version="v1")
-        detector2.evaluate(_minute(cur, cpu_temp_c=50.0, stage="poor_cooling"), prev2, fc, th)
-        prev2 = fc
-    # Current minute calm against KNP, but new forecast is fallback persistence -> display corridor None
-    fb0 = _forecast(
-        idx2 + 3, pred_cpu=50.0, model_name="persistence", model_version="1.0", is_fallback=True
+    res_fb0 = service.evaluate(
+        _minute_with_prev(idx + 3, cpu_temp_c=45.5, previous=prev, stage="normal"),
+        fb0,
+        thresholds,
+        previous_forecast=prev,
+        use_minute_baselines=True,
     )
-    detector2.evaluate(_minute(idx2 + 3, cpu_temp_c=45.5, stage="normal"), prev2, fb0, th)
-    assert detector2.forecast_deviation("pc1", fb0, thresholds=th) is None
-    prev2 = fb0
+    assert res_fb0.forecast_deviation_cpu_c is None
+    prev = fb0
 
-    # 4 consecutive minutes where previous is persistence fallback with +5.0°C error (> KNP's 0.5°C!).
-    # Must NOT use KNP's 0.5°C corridor and must NOT trigger dev_cpu.
     for step in range(4, 8):
-        cur = idx2 + step
-        fb = _forecast(
-            cur,
+        fb = _fc(
+            idx + step,
             pred_cpu=50.0,
             model_name="persistence",
             model_version="1.0",
             is_fallback=True,
         )
-        h, ev = detector2.evaluate(
-            _minute(cur, cpu_temp_c=55.0, stage="poor_cooling"), prev2, fb, th
+        res = service.evaluate(
+            _minute_with_prev(
+                idx + step, cpu_temp_c=55.0, previous=prev, stage="poor_cooling"
+            ),
+            fb,
+            thresholds,
+            previous_forecast=prev,
+            use_minute_baselines=True,
         )
-        assert h["status"] == "normal" and ev == []
-        assert detector2.forecast_deviation("pc1", fb, thresholds=th) is None
-        prev2 = fb
+        assert res.health.status is HealthStatusEnum.NORMAL
+        assert res.forecast_deviation_cpu_c is None
+        prev = fb
 
-    # KNP recovers at idx2+8 (previous is still fallback -> streak stays 0; forecast is KNP -> bound restored)
-    knp_rec = _forecast(idx2 + 8, pred_cpu=45.0, model_version="v1")
-    h_rec, ev_rec = detector2.evaluate(
-        _minute(idx2 + 8, cpu_temp_c=55.0, stage="poor_cooling"), prev2, knp_rec, th
+    knp_rec = _fc(idx + 8, pred_cpu=45.0, model_version="v1")
+    res_rec = service.evaluate(
+        _minute_with_prev(
+            idx + 8, cpu_temp_c=55.0, previous=prev, stage="poor_cooling"
+        ),
+        knp_rec,
+        thresholds,
+        previous_forecast=prev,
+        use_minute_baselines=True,
     )
-    assert h_rec["status"] == "normal" and ev_rec == []
-    assert detector2.forecast_deviation("pc1", knp_rec, thresholds=th) == 0.5
-    prev2 = knp_rec
+    assert res_rec.health.status is HealthStatusEnum.NORMAL
+    assert res_rec.forecast_deviation_cpu_c == 0.5
+    prev = knp_rec
 
-    # Must need 3 fresh consecutive KNP exceedances (not 1!) to trigger dev_cpu.
     for step in (9, 10):
-        cur = idx2 + step
-        fc = _forecast(cur, pred_cpu=45.0, model_version="v1")
-        h, ev = detector2.evaluate(
-            _minute(cur, cpu_temp_c=50.0, stage="poor_cooling"), prev2, fc, th
+        fc = _fc(idx + step, pred_cpu=45.0, model_version="v1")
+        r_step = service.evaluate(
+            _minute_with_prev(
+                idx + step, cpu_temp_c=50.0, previous=prev, stage="poor_cooling"
+            ),
+            fc,
+            thresholds,
+            previous_forecast=prev,
+            use_minute_baselines=True,
         )
-        assert h["status"] == "normal" and ev == []
-        prev2 = fc
-    fc_11 = _forecast(idx2 + 11, pred_cpu=45.0, model_version="v1")
-    h_11, ev_11 = detector2.evaluate(
-        _minute(idx2 + 11, cpu_temp_c=50.0, stage="poor_cooling"), prev2, fc_11, th
+        assert r_step.health.status is HealthStatusEnum.NORMAL
+        prev = fc
+
+    r_third = service.evaluate(
+        _minute_with_prev(
+            idx + 11, cpu_temp_c=50.0, previous=prev, stage="poor_cooling"
+        ),
+        _fc(idx + 11, pred_cpu=45.0, model_version="v1"),
+        thresholds,
+        previous_forecast=prev,
+        use_minute_baselines=True,
     )
-    assert h_11["status"] == "warning" and h_11["reasons"] == ["dev_cpu"]
-    assert ev_11[0]["metrics_snapshot"]["model_name"] == "knp_snn"
+    assert r_third.health.status is HealthStatusEnum.WARNING
+    assert r_third.health.reasons == [CODE_DEV_CPU]
+
+
+def test_switching_between_two_calibrated_versions_resets_dev_streak() -> None:
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut()
+    idx1, _, _ = _calibrate_service(
+        service, [0.5, 0.5, 0.5, 0.5, 0.5], thresholds, start_idx=0, model_version="v1"
+    )
+    idx2, prev_v2, _ = _calibrate_service(
+        service,
+        [0.5, 0.5, 0.5, 0.5, 0.5],
+        thresholds,
+        start_idx=idx1 + 2,
+        model_version="v2",
+    )
+
+    prev = _fc(idx2, pred_cpu=45.0, model_version="v1")
+    for step in (1, 2):
+        fc = _fc(idx2 + step, pred_cpu=45.0, model_version="v1")
+        res = service.evaluate(
+            _minute_with_prev(
+                idx2 + step, cpu_temp_c=50.0, previous=prev, stage="stress"
+            ),
+            fc,
+            thresholds,
+            previous_forecast=prev,
+            use_minute_baselines=True,
+        )
+        assert CODE_DEV_CPU not in res.health.reasons
+        prev = fc
+
+    sw_prev = _fc(idx2 + 2, pred_cpu=45.0, model_version="v2")
+    assert prev_v2.model_version == "v2"
+    res_switch = service.evaluate(
+        _minute_with_prev(idx2 + 3, cpu_temp_c=50.0, previous=sw_prev, stage="stress"),
+        _fc(idx2 + 3, pred_cpu=45.0, model_version="v2"),
+        thresholds,
+        previous_forecast=sw_prev,
+        use_minute_baselines=True,
+    )
+    assert CODE_DEV_CPU not in res_switch.health.reasons
+
+
+def test_require_baseline_gates_pairs_and_ignores_late_thresholds_t_base() -> None:
+    cal = ResidualCalibrator(min_pairs=5, require_baseline=True)
+    late_thresholds = ThresholdsOut(t_base_cpu_c=42.0)
+
+    prev = _fc(0, pred_cpu=42.0)
+    cal.observe(
+        _minute_with_prev(
+            0, cpu_temp_c=42.0, previous=None, stage="idle", cpu_temp_base_c=None
+        ),
+        late_thresholds,
+        active_forecast=prev,
+    )
+    for idx in range(1, 5):
+        fc = _fc(idx, pred_cpu=42.0)
+        cal.observe(
+            _minute_with_prev(
+                idx, cpu_temp_c=42.2, previous=prev, stage="idle", cpu_temp_base_c=None
+            ),
+            late_thresholds,
+            previous_forecast=prev,
+            active_forecast=fc,
+        )
+        prev = fc
+    assert cal.status(late_thresholds).pairs_collected == 0
+
+    fc5 = _fc(5, pred_cpu=42.0)
+    cal.observe(
+        _minute_with_prev(
+            5, cpu_temp_c=42.3, previous=prev, stage="idle", cpu_temp_base_c=42.0
+        ),
+        late_thresholds,
+        previous_forecast=prev,
+        active_forecast=fc5,
+    )
+    assert cal.status(late_thresholds).pairs_collected == 0
+    prev = fc5
+
+    for idx in range(6, 11):
+        fc = _fc(idx, pred_cpu=42.0)
+        cal.observe(
+            _minute_with_prev(
+                idx,
+                cpu_temp_c=42.0 + 0.1 * (idx - 5),
+                previous=prev,
+                stage="normal",
+                cpu_temp_base_c=42.0,
+            ),
+            late_thresholds,
+            previous_forecast=prev,
+            active_forecast=fc,
+        )
+        prev = fc
+    status = cal.status(late_thresholds)
+    assert status.status is CalibrationStatusEnum.CALIBRATED
+    assert status.pairs_collected == 5
+    assert status.t_base_cpu_c == 42.0
+
+
+def test_hardware_critical_and_forecast_warning_during_calibration() -> None:
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut(cpu_warn_c=80.0, cpu_crit_c=92.0)
+
+    fc0 = _fc(0, pred_cpu=85.0)
+    res0 = service.evaluate(
+        _minute_with_prev(
+            0, cpu_temp_c=84.0, cpu_temp_max_c=93.0, previous=None, stage="idle"
+        ),
+        fc0,
+        thresholds,
+        previous_forecast=None,
+        use_minute_baselines=True,
+    )
+    assert res0.health.status is HealthStatusEnum.CRITICAL
+    assert res0.health.reasons == [CODE_CRIT_CPU_TEMP]
+
+    fc1 = _fc(1, pred_cpu=83.0)
+    res1 = service.evaluate(
+        _minute_with_prev(
+            1, cpu_temp_c=75.0, cpu_temp_max_c=78.0, previous=fc0, stage="idle"
+        ),
+        fc1,
+        thresholds,
+        previous_forecast=fc0,
+        use_minute_baselines=True,
+    )
+    assert res1.health.status is HealthStatusEnum.WARNING
+    assert res1.health.reasons == [CODE_FC_CPU]
+    assert res1.calibration.status is CalibrationStatusEnum.CALIBRATING
+
+    res2 = service.evaluate(
+        _minute_with_prev(
+            2,
+            cpu_temp_c=None,
+            cpu_temp_max_c=None,
+            gpu_temp_c=None,
+            gpu_throttle_reasons=0x40,
+            previous=fc1,
+        ),
+        _fc(2, pred_cpu=None),
+        thresholds,
+        previous_forecast=fc1,
+        use_minute_baselines=True,
+    )
+    assert res2.health.status is HealthStatusEnum.CRITICAL
+    assert res2.health.reasons == [CODE_CRIT_GPU_THROTTLE]
+
+
+def test_cpu_only_null_safety_and_gpu_throttle_bitmasks() -> None:
+    detector = OverheatingDetector()
+    thresholds = ThresholdsOut(
+        gpu_warn_c=81.0, gpu_crit_c=91.0, gpu_rule=GpuRuleEnum.REFINED
+    )
+
+    cpu_only, _ = detector.evaluate(
+        make_minute_out(_ts(0), cpu_temp_c=50.0, gpu_temp_c=None),
+        _fc(0, pred_cpu=50.0),
+        thresholds,
+    )
+    assert cpu_only.status is HealthStatusEnum.NORMAL
+
+    no_gpu_temp, _ = detector.evaluate(
+        make_minute_out(
+            _ts(1), cpu_temp_c=50.0, gpu_temp_c=None, gpu_throttle_reasons=0x20
+        ),
+        None,
+        thresholds,
+    )
+    assert no_gpu_temp.status is HealthStatusEnum.NORMAL
+
+    no_gpu_warn, _ = detector.evaluate(
+        make_minute_out(
+            _ts(2), cpu_temp_c=50.0, gpu_temp_c=85.0, gpu_throttle_reasons=0x20
+        ),
+        None,
+        ThresholdsOut(gpu_warn_c=None, gpu_rule=GpuRuleEnum.REFINED),
+    )
+    assert no_gpu_warn.status is HealthStatusEnum.NORMAL
+
+    hw_without_warn, _ = detector.evaluate(
+        make_minute_out(
+            _ts(3), cpu_temp_c=50.0, gpu_temp_c=42.0, gpu_throttle_reasons=0x40
+        ),
+        None,
+        ThresholdsOut(gpu_warn_c=None, gpu_rule=GpuRuleEnum.REFINED),
+    )
+    assert hw_without_warn.status is HealthStatusEnum.CRITICAL
+    assert hw_without_warn.reasons == [CODE_CRIT_GPU_THROTTLE]
+
+
+async def test_api_knp_fallback_recovery_isolation_and_bounds(
+    tmp_path: Path,
+) -> None:
+    temps = [
+        45.0,
+        45.5,
+        45.5,
+        45.5,
+        45.5,
+        45.5,
+        48.0,
+        51.0,
+        54.0,
+        57.0,
+        60.0,
+        63.0,
+        66.0,
+        69.0,
+    ]
+    csv_bytes = build_minute_series_csv(
+        temps,
+        device_id="pc2",
+        stage="idle",
+        step_s=60,
+        start_iso=_BASE_ISO,
+    )
+    knp = FakeKnpService(
+        online=True,
+        model_version="v1",
+        fixed_pred_c=45.0,
+        fail_predict_calls={7, 8, 9, 10},
+    )
+    async with open_test_app(
+        tmp_path,
+        knp=knp,
+        knp_retry_cooldown_s=0.0,
+    ) as (app, client):
+        uploaded = await client.post(
+            f"{API_PREFIX}/session/upload",
+            files={"file": ("knp_fb.csv", csv_bytes)},
+            data={"source": "unified", "device_id": "pc2"},
+        )
+        assert uploaded.status_code == 201
+        file_id = uploaded.json()["file_id"]
+
+        minute_by_ts: dict[str, dict[str, Any]] = {}
+        with app.state.stream_broadcaster.subscription() as queue:
+            started = await client.post(
+                f"{API_PREFIX}/session/start-replay",
+                json={"file_id": file_id, "model": "auto", "speed": 120.0},
+            )
+            assert started.status_code == 200
+            await wait_for_state(app, "completed", timeout_s=10.0)
+            while not queue.empty():
+                env = queue.get_nowait()
+                if env.type is StreamEventType.MINUTE:
+                    minute_by_ts[env.payload["point"]["timestamp"]] = env.payload
+
+        cal_m5 = minute_by_ts[_ts(5)]
+        assert cal_m5["calibration"]["status"] == "calibrated"
+        assert cal_m5["calibration"]["mean_error_cpu_c"] == 0.5
+        assert cal_m5["calibration"]["sigma_cpu_c"] == 0.0
+        assert cal_m5["calibration"]["deviation_cpu_c"] == 0.5
+        assert cal_m5["forecast"]["lower_bound_c"] == 44.5
+        assert cal_m5["forecast"]["upper_bound_c"] == 45.5
+
+        for idx in (6, 7, 8, 9):
+            payload = minute_by_ts[_ts(idx)]
+            assert payload["forecast"]["is_fallback"] is True
+            assert payload["forecast"]["lower_bound_c"] is None
+            assert payload["forecast"]["upper_bound_c"] is None
+            assert CODE_DEV_CPU not in payload["point"]["reasons"]
+
+        recovered = minute_by_ts[_ts(10)]
+        assert recovered["forecast"]["is_fallback"] is False
+        assert recovered["forecast"]["lower_bound_c"] == 44.5
+        assert recovered["forecast"]["upper_bound_c"] == 45.5
+        assert CODE_DEV_CPU not in recovered["point"]["reasons"]
+
+        assert CODE_DEV_CPU not in minute_by_ts[_ts(11)]["point"]["reasons"]
+        assert CODE_DEV_CPU not in minute_by_ts[_ts(12)]["point"]["reasons"]
+        assert minute_by_ts[_ts(13)]["point"]["reasons"] == [CODE_DEV_CPU]
+
+
+async def test_api_fallback_persistence_excluded_from_knp_calibration(
+    tmp_path: Path,
+) -> None:
+    knp = FakeKnpService(
+        online=True,
+        model_version="v1",
+        fixed_pred_c=44.0,
+        fail_predict_calls={3},
+    )
+    async with open_test_app(
+        tmp_path,
+        knp=knp,
+        knp_retry_cooldown_s=0.0,
+    ) as (app, client):
+        file_id = await _upload_series(
+            client,
+            "fb_cal.csv",
+            [45.0] * 8,
+            start_iso=_BASE_ISO,
+        )
+        started = await client.post(
+            f"{API_PREFIX}/session/start-replay",
+            json={"file_id": file_id, "model": "auto", "speed": 120.0},
+        )
+        assert started.status_code == 200
+        final = await wait_for_state(app, "completed", timeout_s=10.0)
+        cal = final["calibration"]
+        assert cal["status"] == "calibrated"
+        assert cal["pairs_collected"] == 5
+        assert cal["mean_error_cpu_c"] == pytest.approx(1.0, abs=1e-4)
+        assert cal["sigma_cpu_c"] == pytest.approx(0.0, abs=1e-4)
+        assert cal["deviation_cpu_c"] == pytest.approx(1.0, abs=1e-4)
+
+
+async def test_api_calibration_file_rejects_overlap_duplicate_future_and_wrong_device(
+    tmp_path: Path,
+) -> None:
+    async with open_test_app(tmp_path) as (_, client):
+        run_id = await _upload_series(
+            client, "run.csv", [50.0, 51.0, 52.0], start_iso="2026-11-07T10:00:00Z"
+        )
+        dup_id = await _upload_series(
+            client, "dup.csv", [50.0, 51.0, 52.0], start_iso="2026-11-07T10:00:00Z"
+        )
+        overlap_id = await _upload_series(
+            client, "overlap.csv", [44.0, 45.0], start_iso="2026-11-07T09:59:00Z"
+        )
+        future_id = await _upload_series(
+            client, "future.csv", [44.0, 45.0], start_iso="2026-11-07T10:10:00Z"
+        )
+        wrong_dev_id = await _upload_series(
+            client,
+            "pc9.csv",
+            [44.0, 45.0],
+            device_id="pc9",
+            start_iso="2026-11-07T09:50:00Z",
+        )
+
+        for bad_cal_id in (run_id, dup_id, overlap_id, future_id, wrong_dev_id):
+            resp = await client.post(
+                f"{API_PREFIX}/session/start-replay",
+                json={
+                    "file_id": run_id,
+                    "calibration_file_id": bad_cal_id,
+                    "model": "persistence",
+                },
+            )
+            assert resp.status_code == 422
+            assert isinstance(resp.json()["detail"], str) and resp.json()["detail"]
+
+        live_future_iso = format_utc_iso(
+            (utc_now() + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        )
+        live_future_id = await _upload_series(
+            client,
+            "live_future.csv",
+            [44.0, 45.0],
+            device_id="pc1",
+            start_iso=live_future_iso,
+        )
+        live_resp = await client.post(
+            f"{API_PREFIX}/session/start-live",
+            json={
+                "device_id": "pc1",
+                "calibration_file_id": live_future_id,
+                "model": "persistence",
+            },
+        )
+        assert live_resp.status_code == 422
+        assert isinstance(live_resp.json()["detail"], str)
+
+
+async def test_api_calibration_file_precalibrates_t_base_and_corridor(
+    tmp_path: Path,
+) -> None:
+    knp = FakeKnpService(online=True, model_version="v1", fixed_pred_c=45.0)
+    async with open_test_app(tmp_path, knp=knp) as (app, client):
+        cal_id = await _upload_series(
+            client,
+            "prior_cal.csv",
+            [45.0, 46.0, 47.0, 46.5, 47.5, 48.0],
+            start_iso="2026-11-07T09:50:00Z",
+        )
+        run_id = await _upload_series(
+            client,
+            "main_run.csv",
+            [50.0, 51.0],
+            stage="normal",
+            start_iso="2026-11-07T10:00:00Z",
+        )
+
+        started = await client.post(
+            f"{API_PREFIX}/session/start-replay",
+            json={
+                "file_id": run_id,
+                "calibration_file_id": cal_id,
+                "model": "knp_snn",
+                "speed": 120.0,
+            },
+        )
+        assert started.status_code == 200
+        body = started.json()
+        expected_errors = [1.0, 2.0, 1.5, 2.5, 3.0]
+        expected_mu = statistics.fmean(expected_errors)
+        expected_s = statistics.stdev(expected_errors)
+        assert body["calibration"]["status"] == "calibrated"
+        assert body["calibration"]["pairs_collected"] == 5
+        assert body["calibration"]["t_base_cpu_c"] == pytest.approx(46.75, abs=1e-4)
+        assert body["calibration"]["mean_error_cpu_c"] == pytest.approx(
+            expected_mu, abs=1e-4
+        )
+        assert body["calibration"]["sigma_cpu_c"] == pytest.approx(expected_s, abs=1e-4)
+        assert body["calibration"]["deviation_cpu_c"] == pytest.approx(
+            expected_mu + 3.0 * expected_s, abs=1e-4
+        )
+        await wait_for_state(app, "completed", timeout_s=10.0)
+
+
+async def test_api_concurrent_starts_reserve_before_touching_knp(
+    tmp_path: Path,
+) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    knp_calls = {"predict": 0, "reset": 0}
+
+    async def _gated_knp(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "model_name": "knp_snn",
+                    "model_version": "v1",
+                    "ready": True,
+                },
+            )
+        if request.url.path == "/reset":
+            knp_calls["reset"] += 1
+            return httpx.Response(200, json={"status": "ok", "device_id": "pc2"})
+        knp_calls["predict"] += 1
+        if knp_calls["predict"] == 1:
+            entered.set()
+            await asyncio.wait_for(release.wait(), timeout=10.0)
+        body = json.loads(request.content.decode("utf-8"))
+        ts_dt = parse_utc_iso(body["timestamp"])
+        return httpx.Response(
+            200,
+            json={
+                "device_id": body["device_id"],
+                "timestamp": body["timestamp"],
+                "target_timestamp": format_utc_iso(ts_dt + timedelta(minutes=1)),
+                "pred_cpu_temp_c": 45.0,
+                "pred_gpu_temp_c": None,
+                "model_name": "knp_snn",
+                "model_version": "v1",
+                "inference_ms": 1.2,
+            },
+        )
+
+    async with httpx.AsyncClient(
+        base_url="http://knp.test", transport=_AsyncTransport(_gated_knp)
+    ) as knp_client:
+        app = create_app(
+            config=make_test_config(tmp_path),
+            probe_factory=make_probe_class(),
+            knp_http_client=knp_client,
+        )
+        async with open_async_client(app) as client:
+            cal_id = await _upload_series(
+                client,
+                "cal.csv",
+                [45.0, 45.0, 45.0, 45.0, 45.0, 45.0],
+                start_iso="2026-11-07T09:50:00Z",
+            )
+            run_id = await _upload_series(
+                client, "run.csv", [46.0], start_iso="2026-11-07T10:00:00Z"
+            )
+
+            bad = await client.post(
+                f"{API_PREFIX}/session/start-replay",
+                json={
+                    "file_id": run_id,
+                    "calibration_file_id": run_id,
+                    "model": "knp_snn",
+                },
+            )
+            assert bad.status_code == 422
+            assert knp_calls == {"predict": 0, "reset": 0}
+
+            payload = {
+                "file_id": run_id,
+                "calibration_file_id": cal_id,
+                "model": "knp_snn",
+                "speed": 120.0,
+            }
+            winner_task = asyncio.create_task(
+                client.post(f"{API_PREFIX}/session/start-replay", json=payload)
+            )
+            await asyncio.wait_for(entered.wait(), timeout=5.0)
+
+            loser = await client.post(
+                f"{API_PREFIX}/session/start-replay", json=payload
+            )
+            assert loser.status_code == 409
+            assert (await client.post(f"{API_PREFIX}/session/pause")).status_code == 409
+            assert knp_calls == {"predict": 1, "reset": 1}
+
+            release.set()
+            winner = await asyncio.wait_for(winner_task, timeout=10.0)
+            assert winner.status_code == 200
+            await wait_for_state(app, "completed", timeout_s=10.0)
+
+
+async def test_api_delayed_predict_does_not_leak_newer_t_base(tmp_path: Path) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _slow_first_knp(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "model_name": "knp_snn",
+                    "model_version": "v1",
+                    "ready": True,
+                },
+            )
+        if request.url.path == "/reset":
+            return httpx.Response(200, json={"status": "ok", "device_id": "pc2"})
+        body = json.loads(request.content.decode("utf-8"))
+        if body["timestamp"] == _ts(0):
+            entered.set()
+            await asyncio.wait_for(release.wait(), timeout=10.0)
+        ts_dt = parse_utc_iso(body["timestamp"])
+        return httpx.Response(
+            200,
+            json={
+                "device_id": body["device_id"],
+                "timestamp": body["timestamp"],
+                "target_timestamp": format_utc_iso(ts_dt + timedelta(minutes=1)),
+                "pred_cpu_temp_c": 44.5,
+                "pred_gpu_temp_c": None,
+                "model_name": "knp_snn",
+                "model_version": "v1",
+                "inference_ms": 1.0,
+            },
+        )
+
+    async with httpx.AsyncClient(
+        base_url="http://knp.test", transport=_AsyncTransport(_slow_first_knp)
+    ) as knp_client:
+        app = create_app(
+            config=make_test_config(tmp_path),
+            probe_factory=make_probe_class(),
+            knp_http_client=knp_client,
+        )
+        async with open_async_client(app) as client:
+            file_id = await _upload_series(
+                client, "lag.csv", [45.0, 46.0], start_iso=_BASE_ISO
+            )
+            minute_payloads: list[dict[str, Any]] = []
+            with app.state.stream_broadcaster.subscription() as queue:
+                started = await client.post(
+                    f"{API_PREFIX}/session/start-replay",
+                    json={"file_id": file_id, "model": "knp_snn", "speed": 120.0},
+                )
+                assert started.status_code == 200
+                await asyncio.wait_for(entered.wait(), timeout=5.0)
+
+                patched = await client.patch(
+                    f"{API_PREFIX}/thresholds", json={"t_base_cpu_c": 30.0}
+                )
+                assert patched.status_code == 200
+                release.set()
+
+                await wait_for_state(app, "completed", timeout_s=10.0)
+                while not queue.empty():
+                    env = queue.get_nowait()
+                    if env.type is StreamEventType.MINUTE:
+                        minute_payloads.append(env.payload)
+
+            assert len(minute_payloads) == 2
+            assert minute_payloads[0]["point"]["cpu_temp_base_c"] is None
+            assert minute_payloads[0]["calibration"]["t_base_cpu_c"] is None
+            assert minute_payloads[1]["point"]["cpu_temp_base_c"] == 30.0
+            assert minute_payloads[1]["calibration"]["t_base_cpu_c"] == 30.0

@@ -1,0 +1,10 @@
+**
+!knp_inference/
+!knp_inference/Dockerfile
+!knp_inference/requirements.txt
+!knp_inference/inference_server.py
+!packages/
+!packages/knp_forecast/
+!packages/knp_forecast/src/
+!packages/knp_forecast/src/altai_hardware.py
+!packages/knp_forecast/src/m100_hybrid_inputs.py

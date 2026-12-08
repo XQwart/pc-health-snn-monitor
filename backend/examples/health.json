@@ -1,12 +1,12 @@
 {
-  "status": "degraded",
+  "status": "ok",
   "version": "0.1.0",
-  "uptime_s": 2.0861373000007006,
-  "knp_connected": false,
-  "knp_status": "offline",
-  "knp_latency_ms": null,
-  "active_model": "persistence",
-  "model_version": "1.0",
-  "live_sensors_available": false,
-  "gpu_backend": null
+  "uptime_s": 0.012,
+  "knp_connected": true,
+  "knp_status": "online",
+  "knp_latency_ms": 0.42,
+  "active_model": "knp_snn",
+  "model_version": "snn-m100-apr2022-hybrid-v2",
+  "live_sensors_available": true,
+  "gpu_backend": "nvml"
 }

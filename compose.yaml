@@ -1,0 +1,30 @@
+services:
+  knp-inference:
+    build:
+      context: .
+      dockerfile: knp_inference/Dockerfile
+      args:
+        KNP_RUNTIME_IMAGE: "${KNP_RUNTIME_IMAGE-}"
+    env_file:
+      - .env
+    volumes:
+      - type: bind
+        source: "${KNP_MODEL_HOST_DIR}"
+        target: "${KNP_MODEL_DIR}"
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${KNP_HOST_PORT}:8001"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2).close()",
+        ]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
