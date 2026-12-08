@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 from fastapi import APIRouter
 
+from ..core.constants import API_PREFIX
 from . import (
     events_routes,
     health_routes,
@@ -10,8 +13,8 @@ from . import (
     thresholds_routes,
 )
 
-router = APIRouter(prefix="/api/v1")
-for module in (
+api_router = APIRouter(prefix=API_PREFIX)
+for _module in (
     health_routes,
     session_routes,
     telemetry_routes,
@@ -20,4 +23,8 @@ for module in (
     reports_routes,
     stream_routes,
 ):
-    router.include_router(module.router)
+    api_router.include_router(_module.router)
+
+router = api_router
+
+__all__ = ["api_router", "router"]

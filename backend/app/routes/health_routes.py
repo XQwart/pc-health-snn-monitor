@@ -1,75 +1,44 @@
-import time
+from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, status
 
-from ..dependencies.config import ConfigDep
-from ..dependencies.http import KnpHttpClientDep
-from ..dependencies.services import SessionManagerDep
-from ..schemas.health_schemas import (
-    HealthResponse,
-    ModelsListResponse,
-    SystemInfoResponse,
-)
-from ..services.system_service import knp_health, system_info
+from ..dependencies import SessionManagerDep, SystemServiceDep
+from ..schemas import HealthResponse, ModelsListResponse, SystemInfoResponse
 
-router = APIRouter()
+router = APIRouter(tags=["system"])
 
 
-@router.get("/health")
-async def health(
-    request: Request, s: SessionManagerDep, client: KnpHttpClientDep
+@router.get("/health", status_code=status.HTTP_200_OK)
+async def get_health(
+    session_manager: SessionManagerDep,
+    system_service: SystemServiceDep,
 ) -> HealthResponse:
-    online, version, latency = await knp_health(client)
-    state = s.snapshot()
-    active = state["active_model"] if s.id else ("knp_snn" if online else "persistence")
-    return {
-        "status": "ok" if online else "degraded",
-        "version": request.app.version,
-        "uptime_s": time.monotonic() - request.app.state.started,
-        "knp_connected": online,
-        "knp_status": "online" if online else "offline",
-        "knp_latency_ms": latency,
-        "active_model": active,
-        "model_version": version if active == "knp_snn" else "1.0",
-        "live_sensors_available": request.app.state.has_cpu,
-        "gpu_backend": s.device.get("gpu_backend"),
-    }
-
-
-@router.get("/system/info")
-async def info(s: SessionManagerDep) -> SystemInfoResponse:
-    return system_info(s)
-
-
-@router.get("/models")
-async def models(
-    s: SessionManagerDep, client: KnpHttpClientDep, config: ConfigDep
-) -> ModelsListResponse:
-    online, version, _ = await knp_health(client)
-    active = (
-        s.snapshot()["active_model"]
-        if s.id
-        else ("knp_snn" if online else "persistence")
+    knp_status = await system_service.check_knp_health()
+    return system_service.build_health(
+        session_state=session_manager.snapshot(),
+        knp_status=knp_status,
     )
-    items = [
-        {
-            "id": "persistence",
-            "name": "Persistence",
-            "available": True,
-            "version": "1.0",
-            "endpoint": None,
-            "description": "Последняя минутная температура",
-        },
-        {
-            "id": "knp_snn",
-            "name": "KNP SNN",
-            "available": online,
-            "version": version,
-            "endpoint": config.knp_base_url + "/predict",
-            "description": "Внешний сервис прогноза",
-        },
-    ]
-    return {
-        "active_model": active,
-        "items": [dict(item, active=item["id"] == active) for item in items],
-    }
+
+
+@router.get("/system/info", status_code=status.HTTP_200_OK)
+async def get_system_info(
+    session_manager: SessionManagerDep,
+    system_service: SystemServiceDep,
+) -> SystemInfoResponse:
+    return system_service.build_system_info(
+        session_state=session_manager.snapshot(),
+        fields_available=session_manager.fields_available,
+        hardware_thresholds=session_manager.hardware_thresholds,
+    )
+
+
+@router.get("/models", status_code=status.HTTP_200_OK)
+async def get_models(
+    session_manager: SessionManagerDep,
+    system_service: SystemServiceDep,
+) -> ModelsListResponse:
+    knp_status = await system_service.check_knp_health()
+    return system_service.build_models_list(
+        session_state=session_manager.snapshot(),
+        knp_status=knp_status,
+    )

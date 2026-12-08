@@ -1,98 +1,48 @@
-import asyncio
-import json
-from contextlib import contextmanager
+from __future__ import annotations
 
-import anyio
-from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, WebSocket, status
 from fastapi.responses import StreamingResponse
 
-from ..schemas.stream_events import envelope
+from ..core.constants import DEFAULT_STREAM_REPLAY_MINUTES, MAX_HISTORY_LIMIT
+from ..dependencies import StreamServiceDep
+from ..services.stream_service import SSE_HEADERS, SSE_MEDIA_TYPE
 
-router = APIRouter()
-
-
-@contextmanager
-def subscribed(session, include_history, limit):
-    queue = asyncio.Queue(maxsize=256)
-    session.stream.listeners.add(queue)
-    try:
-        queue.put_nowait(
-            envelope(
-                "snapshot",
-                {
-                    "session": session.snapshot(),
-                    "history": list(session.telemetry.minutes)[-limit:]
-                    if include_history
-                    else [],
-                    "events": session.events.newest() if include_history else [],
-                },
-            )
-        )
-        yield queue
-    finally:
-        session.stream.listeners.discard(queue)
+router = APIRouter(tags=["stream"])
 
 
 @router.websocket("/ws/telemetry")
-async def websocket(
+async def telemetry_websocket(
     ws: WebSocket,
+    stream_service: StreamServiceDep,
     include_history: bool = True,
-    history_limit: int = Query(30, ge=1, le=1440),
-):
-    await ws.accept()
-    with subscribed(ws.app.state.session, include_history, history_limit) as queue:
-
-        async def send():
-            while (message := await queue.get()) is not None:
-                await ws.send_json(message)
-            await ws.close(code=1013)
-
-        async def receive():
-            while True:
-                message = await ws.receive_json()
-                if isinstance(message, dict) and message.get("type") == "ping":
-                    await queue.put(envelope("pong", {}))
-
-        async with anyio.create_task_group() as group:
-
-            async def run(fn):
-                try:
-                    await fn()
-                except (WebSocketDisconnect, ValueError):
-                    pass
-                finally:
-                    group.cancel_scope.cancel()
-
-            group.start_soon(run, send)
-            group.start_soon(run, receive)
+    history_limit: Annotated[
+        int, Query(ge=0, le=MAX_HISTORY_LIMIT)
+    ] = DEFAULT_STREAM_REPLAY_MINUTES,
+) -> None:
+    await stream_service.serve_websocket(
+        ws,
+        include_history=include_history,
+        history_limit=history_limit,
+    )
 
 
-@router.get("/stream/telemetry")
-async def stream(
+@router.get("/stream/telemetry", status_code=status.HTTP_200_OK)
+async def telemetry_sse_stream(
     request: Request,
+    stream_service: StreamServiceDep,
     include_history: bool = True,
-    history_limit: int = Query(30, ge=1, le=1440),
-):
-    async def frames():
-        with subscribed(
-            request.app.state.session, include_history, history_limit
-        ) as queue:
-            while True:
-                try:
-                    message = await asyncio.wait_for(queue.get(), 15)
-                except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
-                    continue
-                if message is None:
-                    return
-                yield f"event: {message['type']}\ndata: {json.dumps(message, ensure_ascii=False, allow_nan=False)}\n\n"
-
+    history_limit: Annotated[
+        int, Query(ge=0, le=MAX_HISTORY_LIMIT)
+    ] = DEFAULT_STREAM_REPLAY_MINUTES,
+) -> StreamingResponse:
     return StreamingResponse(
-        frames(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
+        stream_service.iter_sse_frames(
+            request.is_disconnected,
+            include_history=include_history,
+            history_limit=history_limit,
+        ),
+        media_type=SSE_MEDIA_TYPE,
+        headers=SSE_HEADERS,
     )

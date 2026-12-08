@@ -1,12 +1,15 @@
+from __future__ import annotations
+
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends
+from fastapi.requests import HTTPConnection
 
 from ..core.config import Config
 
 
-def get_settings(request: Request):
-    return request.app.state.config
+def get_app_config(conn: HTTPConnection) -> Config:
+    return conn.app.state.config
 
 
-ConfigDep = Annotated[Config, Depends(get_settings)]
+ConfigDep = Annotated[Config, Depends(get_app_config)]

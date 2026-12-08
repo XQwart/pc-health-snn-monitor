@@ -1,17 +1,36 @@
-from typing import Literal
+from __future__ import annotations
 
-from fastapi import APIRouter
+from typing import Annotated
 
-from ..dependencies.services import SessionManagerDep
-from ..services.report_service import export
+from fastapi import APIRouter, Query, status
+from fastapi.responses import Response, StreamingResponse
 
-router = APIRouter()
+from ..dependencies import ReportServiceDep, SessionManagerDep
+from ..schemas import ReportFormat
+
+router = APIRouter(prefix="/reports", tags=["reports"])
 
 
-@router.get("/reports/export")
-async def report(
-    s: SessionManagerDep,
-    format: Literal["json", "csv"] = "json",
+@router.get("/export", status_code=status.HTTP_200_OK)
+async def export_report(
+    session_manager: SessionManagerDep,
+    report_service: ReportServiceDep,
+    report_format: Annotated[ReportFormat, Query(alias="format")] = "json",
     include_telemetry: bool = True,
-):
-    return export(s, format, include_telemetry)
+) -> Response:
+    payload = report_service.export(
+        session_manager.snapshot(),
+        report_format=report_format,
+        include_telemetry=include_telemetry,
+    )
+    if payload.stream is not None:
+        return StreamingResponse(
+            payload.stream,
+            media_type=payload.media_type,
+            headers=payload.headers,
+        )
+    return Response(
+        content=payload.content or b"",
+        media_type=payload.media_type,
+        headers=payload.headers,
+    )

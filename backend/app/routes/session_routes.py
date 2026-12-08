@@ -1,78 +1,81 @@
+from __future__ import annotations
+
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Body, status
 
-from ..dependencies.config import ConfigDep
-from ..dependencies.services import SessionManagerDep
-from ..schemas.session_schemas import (
-    Live,
-    Replay,
+from ..dependencies import ImportServiceDep, SessionManagerDep, UploadFormDep
+from ..schemas import (
     SessionStateOut,
-    Source,
-    SpeedChange,
+    SpeedUpdateRequest,
+    StartLiveRequest,
+    StartReplayRequest,
     UploadConversionResponse,
 )
-from ..services.import_service import import_upload
 
-router = APIRouter()
-
-
-@router.get("/session/state")
-async def state(s: SessionManagerDep) -> SessionStateOut:
-    return s.snapshot()
+router = APIRouter(prefix="/session", tags=["session"])
 
 
-@router.post("/session/start-live")
-async def live(options: Live, s: SessionManagerDep) -> SessionStateOut:
-    return await s.start(options)
+@router.get("/state", status_code=status.HTTP_200_OK)
+async def get_session_state(
+    session_manager: SessionManagerDep,
+) -> SessionStateOut:
+    return session_manager.snapshot()
 
 
-@router.post("/session/start-replay")
-async def replay(options: Replay, s: SessionManagerDep) -> SessionStateOut:
-    return await s.start(options)
+@router.post("/start-live", status_code=status.HTTP_200_OK)
+async def start_live_session(
+    session_manager: SessionManagerDep,
+    options: Annotated[StartLiveRequest | None, Body()] = None,
+) -> SessionStateOut:
+    return await session_manager.start_live(options or StartLiveRequest())
 
 
-def control(action):
-    async def handler(s: SessionManagerDep) -> SessionStateOut:
-        return await s.control(action)
-
-    router.add_api_route("/session/" + action, handler, methods=["POST"], name=action)
-
-
-for action in ("pause", "resume", "stop", "reset"):
-    control(action)
+@router.post("/start-replay", status_code=status.HTTP_200_OK)
+async def start_replay_session(
+    options: StartReplayRequest,
+    session_manager: SessionManagerDep,
+) -> SessionStateOut:
+    return await session_manager.start_replay(options)
 
 
-@router.patch("/session/speed")
-async def speed(body: SpeedChange, s: SessionManagerDep) -> SessionStateOut:
-    return await s.control("speed", body.speed)
-
-
-@router.post("/session/upload", status_code=201)
-async def upload(
-    s: SessionManagerDep,
-    config: ConfigDep,
-    file: Annotated[UploadFile, File()],
-    meta_file: Annotated[UploadFile | None, File()] = None,
-    enrich_gpu_file: Annotated[UploadFile | None, File()] = None,
-    source: Annotated[Source, Form()] = "auto",
-    device_id: str = Form("pc1", pattern=r"^pc\d+$"),
-    timezone: str | None = Form(None),
-    allow_partial: bool = Form(False),
-    auto_start: bool = Form(False),
-    speed: float = Form(10, ge=0.5, le=120),
+@router.post("/upload", status_code=status.HTTP_201_CREATED)
+async def upload_telemetry_log(
+    params: UploadFormDep,
+    session_manager: SessionManagerDep,
+    import_service: ImportServiceDep,
 ) -> UploadConversionResponse:
-    return await import_upload(
-        s,
-        s.catalog.uploads,
-        config.max_upload_bytes,
-        file,
-        meta_file,
-        enrich_gpu_file,
-        source,
-        device_id,
-        timezone or config.default_timezone,
-        allow_partial,
-        auto_start,
-        speed,
+    start_callback = (
+        (lambda record: session_manager.start_uploaded(record, speed=params.speed))
+        if params.auto_start
+        else None
     )
+    return await import_service.import_upload(params, start_session=start_callback)
+
+
+@router.post("/pause", status_code=status.HTTP_200_OK)
+async def pause_session(session_manager: SessionManagerDep) -> SessionStateOut:
+    return await session_manager.pause()
+
+
+@router.post("/resume", status_code=status.HTTP_200_OK)
+async def resume_session(session_manager: SessionManagerDep) -> SessionStateOut:
+    return await session_manager.resume()
+
+
+@router.post("/stop", status_code=status.HTTP_200_OK)
+async def stop_session(session_manager: SessionManagerDep) -> SessionStateOut:
+    return await session_manager.stop()
+
+
+@router.post("/reset", status_code=status.HTTP_200_OK)
+async def reset_session(session_manager: SessionManagerDep) -> SessionStateOut:
+    return await session_manager.reset()
+
+
+@router.patch("/speed", status_code=status.HTTP_200_OK)
+async def update_session_speed(
+    body: SpeedUpdateRequest,
+    session_manager: SessionManagerDep,
+) -> SessionStateOut:
+    return await session_manager.set_speed(body.speed)
