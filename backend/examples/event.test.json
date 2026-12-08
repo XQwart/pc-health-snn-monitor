@@ -1,0 +1,17 @@
+{
+  "type": "event",
+  "timestamp": "2026-11-07T10:08:00Z",
+  "payload": {
+    "id": "test-event",
+    "device_id": "pc2",
+    "severity": "info",
+    "status": "resolved",
+    "code": "test",
+    "title": "Тестовый инцидент",
+    "message": "test fixture",
+    "started_at": "2026-11-07T10:07:00Z",
+    "updated_at": "2026-11-07T10:08:00Z",
+    "ended_at": "2026-11-07T10:08:00Z",
+    "metrics_snapshot": {}
+  }
+}

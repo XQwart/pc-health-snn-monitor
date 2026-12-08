@@ -1,0 +1,12 @@
+{
+  "status": "degraded",
+  "version": "0.1.0",
+  "uptime_s": 2.0861373000007006,
+  "knp_connected": false,
+  "knp_status": "offline",
+  "knp_latency_ms": null,
+  "active_model": "persistence",
+  "model_version": "1.0",
+  "live_sensors_available": false,
+  "gpu_backend": null
+}
