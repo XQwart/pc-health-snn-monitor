@@ -322,6 +322,8 @@ def load_hybrid_bundle(run_dir: Path, code: DeltaOutputCode) -> tuple[nn.Module,
             f_m=cfg["f_m"],
             b_bits=cfg["b_bits"],
             alpha1=cfg["alpha1"],
+            n_input_metrics=cfg["n_metrics"],
+            level_context=cfg.get("level_context", False),
         )
     else:
         model = HybridAltAINet(
@@ -348,12 +350,16 @@ class HybridAltAINetV2(nn.Module):
         f_m: int = 24,
         b_bits: int = 3,
         alpha1: float = 1.2,
+        *,
+        n_input_metrics: int | None = None,
+        level_context: bool = False,
     ) -> None:
         super().__init__()
         if window < 15:
             raise ValueError("HybridAltAINetV2 требует window >= 15 для каузальных дилатаций (1,2,4)")
-        n_m = len(code.metrics)
+        n_m = len(code.metrics) if n_input_metrics is None else n_input_metrics
         self.n_metrics = n_m
+        self.level_context = level_context
         self.window = int(window)
         self.emb_dim = int(emb_dim)
         self.f_m = int(f_m)
@@ -365,7 +371,7 @@ class HybridAltAINetV2(nn.Module):
         self.conv2 = nn.Conv1d(24, 24, kernel_size=3, dilation=2, padding=0)
         self.conv3 = nn.Conv1d(24, 24, kernel_size=3, dilation=4, padding=0)
         self.m_emb = nn.Embedding(n_m, emb_dim)
-        self.g_proj = nn.Linear(n_m * 4, 16)
+        self.g_proj = nn.Linear(n_m * (5 if level_context else 4), 16)
         self.enc_m = nn.Linear(24 * 3 + 4 + 4 + emb_dim + 16, f_m)
         self.drop = nn.Dropout(0.15)
         self.register_buffer("m_ids", torch.arange(n_m))
@@ -373,7 +379,7 @@ class HybridAltAINetV2(nn.Module):
     def encode_host_raw(self, x: torch.Tensor) -> torch.Tensor:
         """Непрерывные признаки хоста (B, M, f_m) >= 0 до бинаризации 3-битным термометром."""
         bsz, n_m, c_in, w_len = x.shape
-        z = x.reshape(bsz * n_m, c_in, w_len)
+        z = x[:, :, :4, :].reshape(bsz * n_m, 4, w_len)
         h1 = F.gelu(self.conv1(z))
         h2 = F.gelu(self.conv2(h1))
         h3 = F.gelu(self.conv3(h2))
@@ -386,6 +392,10 @@ class HybridAltAINetV2(nn.Module):
             [0.5 * x[:, :, :3, -1] + 0.5 * x[:, :, :3, -4:].mean(dim=-1), x[:, :, 3:4, -1]],
             dim=2,
         )
+        if self.level_context:
+            # The original four channels are shift-invariant; retain T - T_base
+            # and the utilization levels in the global branch for CPU forecasting.
+            x_snap = torch.cat((x_snap, x[:, :, 4:5, -1]), dim=2)
         g = torch.tanh(self.g_proj(x_snap.reshape(bsz, -1))).unsqueeze(1).expand(-1, n_m, -1)
         emb = self.m_emb(self.m_ids).unsqueeze(0).expand(bsz, -1, -1)
         feat = torch.cat([f_loc, emb, g], dim=-1)
@@ -434,6 +444,7 @@ def save_hybrid_v2_bundle(
         "f_m": model.f_m,
         "b_bits": model.b_bits,
         "alpha1": model.alpha1,
+        "level_context": model.level_context,
     }
     torch.save(
         {
@@ -465,7 +476,9 @@ def save_hybrid_v2_bundle(
             def forward(self, x: torch.Tensor) -> torch.Tensor:
                 return self.m.encode_host_raw(x)
 
-        dummy = torch.zeros(1, model.n_metrics, 4, model.window, dtype=torch.float32)
+        dummy = torch.zeros(
+            1, model.n_metrics, 5 if model.level_context else 4, model.window, dtype=torch.float32
+        )
         onnx_path = run_dir / "hybrid_host.onnx"
         torch.onnx.export(
             _HostOnnxWrapper(model_cpu),

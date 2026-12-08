@@ -3,6 +3,7 @@
 | Точка входа | Назначение |
 |---|---|
 | `src/train_m100_cpu.py` | Обучение прогноза изменения средней температуры CPU на минуту вперёд по трём общим признакам: `T − T_base`, загрузка CPU и использование RAM |
+| `src/train_m100_hybrid_v2.py` | Совместное обучение хостовой 1D-CNN v2, спайкового ядра AltAILIF и линейного декодера для той же задачи CPU |
 | `src/train_torch_altai.py` | Исходное обучение `pure_altai` и `hybrid_altai` v2 на многомерной телеметрии |
 | `src/evaluate_forecaster.py` | Пакетный прогон и оценка моделей v2 в KNP, со сверкой спайков с NumPy |
 
@@ -22,6 +23,15 @@ python packages/knp_forecast/src/train_m100_cpu.py --data data/m100_apr2022 --ou
 
 В `--data` нужны `train.parquet` и `val.parquet` из [апрельской выборки](../../tools/m100_dataset/sample_composition.md). Можно указать любую локальную папку с этими файлами. Выходная папка должна быть новой. В неё сохраняются `altai_spec.npz`, конфиги кодировщика и декодера, веса декодера, порядок признаков и `T_base` по узлам, `val_metrics.json` и история обучения. С установленным KNP 2.0 и доступным CPU-бэкендом добавьте `--knp-backend /path/to/backend.so` для сверки с KNP после обучения.
 
+Для гибридной v2 на той же выборке установите дополнительно `onnx` и `onnxruntime` и запустите:
+
+```bash
+python packages/knp_forecast/src/train_m100_hybrid_v2.py \
+  --data data/m100_apr2022 --output runs/m100_cpu_hybrid_v2
+```
+
+Этот вариант использует окно телеметрии каждого узла и выбирает лучшую квантованную эпоху по RMSE на `val.parquet`. Экспорт содержит `hybrid_host.onnx` для CNN, `altai_spec.npz` для KNP, `hybrid_host_meta.npz` с весами декодера и `run.json` с параметрами подготовки окон. `--knp-backend /path/to/backend.so` добавляет сверку в KNP. Для повторной оценки без обучения передайте `--verify-run runs/m100_cpu_hybrid_v2` вместо `--output`. В отчёте сравнение спайкового ядра на одинаковых входных спайках отделено от сравнения двух реализаций CNN (ONNX Runtime и PyTorch). HTTP-сервис пока принимает только экспорт `train_m100_cpu.py` без CNN.
+
 ## Исходные модели v2
 
 ```bash
@@ -39,6 +49,8 @@ python packages/knp_forecast/src/evaluate_forecaster.py --run runs/pure_altai_v2
 ```
 
 KNP, датасеты и сохранённые прогоны не входят в пакет. `evaluate_forecaster` работает с форматом данных v2; сверка нового CPU-экспорта выполняется отдельно, в `train_m100_cpu`.
+
+Для онлайн-инференса CPU-модели используйте отдельный [HTTP-сервис KNP](../../knp_inference/README.md).
 
 ## Тесты
 
