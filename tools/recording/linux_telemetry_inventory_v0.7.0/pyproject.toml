@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linux-sensors"
+version = "0.7.0"
+dependencies = ["psutil"]
+requires-python = ">=3.10"
+
+[tool.setuptools]
+py-modules = ["linux_sensors", "linux_telemetry_inventory"]

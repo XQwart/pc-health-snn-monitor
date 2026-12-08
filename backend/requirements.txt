@@ -1,0 +1,14 @@
+# Run from backend/: pip install -r requirements.txt
+fastapi>=0.115,<1
+pydantic>=2,<3
+pydantic-settings>=2,<3
+uvicorn[standard]>=0.30,<1
+websockets>=13
+httpx>=0.27,<1
+python-multipart>=0.0.20
+psutil>=5.9
+tzdata; platform_system == "Windows"
+-e ../packages/telemetry_importer
+-e ../packages/realtime_features
+-e ../tools/recording/linux_telemetry_inventory_v0.7.0
+-e ../unified_format

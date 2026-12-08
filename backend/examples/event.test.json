@@ -1,0 +1,25 @@
+{
+  "type": "event",
+  "timestamp": "2026-12-07T10:25:00Z",
+  "payload": {
+    "id": "evt_1fe2bb1ab863",
+    "device_id": "pc2",
+    "severity": "critical",
+    "status": "resolved",
+    "code": "crit_cpu_throttle",
+    "title": "Тепловой троттлинг CPU",
+    "message": "Зафиксирован тепловой троттлинг CPU (событий за минуту: 23607).",
+    "started_at": "2026-12-07T10:19:00Z",
+    "updated_at": "2026-12-07T10:25:00Z",
+    "ended_at": "2026-12-07T10:25:00Z",
+    "metrics_snapshot": {
+      "cpu_temp_c": 56.58833333333334,
+      "cpu_temp_max_c": 59.483333333333334,
+      "predicted_cpu_temp_c": 82.6867,
+      "residual_cpu_c": -26.098366666666664,
+      "cpu_throttle_cnt": 0,
+      "gpu_temp_c": 49.28333333333333,
+      "gpu_throttle_reasons": 1
+    }
+  }
+}
