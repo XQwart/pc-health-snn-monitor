@@ -27,6 +27,7 @@ from app.schemas.threshold_schemas import GpuRuleEnum, ThresholdsOut
 from app.services import overheating_detector as detector_mod
 from app.services import residual_calibrator as calibrator_mod
 from app.services.alert_service import (
+    CODE_CALIBRATION_COMPLETED,
     CODE_CRIT_CPU_TEMP,
     CODE_CRIT_GPU_TEMP,
     CODE_CRIT_GPU_THROTTLE,
@@ -464,6 +465,48 @@ def test_per_model_version_isolation_and_fallback_exclusion() -> None:
     assert res_v2.calibration.status is CalibrationStatusEnum.CALIBRATING
     assert res_v2.calibration.pairs_collected == 1
     assert res_v2.forecast_deviation_cpu_c is None
+
+
+def test_calibration_completion_event_uses_completed_profile_on_version_switch() -> (
+    None
+):
+    service = AlertService(EventRepository())
+    thresholds = ThresholdsOut(deviation_sigma_k=3.0)
+    errors_4 = [1.0, 2.0, 1.5, 2.5]
+    idx, prev_v1, _ = _calibrate_service(
+        service, errors_4, thresholds, model_version="v1"
+    )
+
+    err5 = 3.0
+    fc_v2 = _fc(idx + 1, pred_cpu=45.0, model_version="v2")
+    res = service.evaluate(
+        _minute_with_prev(idx + 1, cpu_temp_c=45.0 + err5, previous=prev_v1),
+        fc_v2,
+        thresholds,
+        previous_forecast=prev_v1,
+        use_minute_baselines=True,
+    )
+
+    all_errors = [*errors_4, err5]
+    expected_mu = statistics.fmean(all_errors)
+    expected_s = statistics.stdev(all_errors)
+    expected_dev = expected_mu + 3.0 * expected_s
+
+    assert res.calibration.status is CalibrationStatusEnum.NOT_STARTED
+    assert res.calibration.pairs_collected == 0
+    assert res.forecast_deviation_cpu_c is None
+
+    cal_events = [
+        evt for evt in res.emitted_events if evt.code == CODE_CALIBRATION_COMPLETED
+    ]
+    assert len(cal_events) == 1
+    snap = cal_events[0].metrics_snapshot
+    assert snap["pairs_collected"] == 5
+    assert snap["mean_error_cpu_c"] == pytest.approx(expected_mu, abs=1e-4)
+    assert snap["sigma_cpu_c"] == pytest.approx(expected_s, abs=1e-4)
+    assert snap["deviation_cpu_c"] == pytest.approx(expected_dev, abs=1e-4)
+    assert "Собрано 5 спокойных минут" in cal_events[0].message
+    assert f"μ = {expected_mu:.2f} °C" in cal_events[0].message
 
 
 def test_knp_to_fallback_to_knp_resets_streak_and_restores_profile() -> None:

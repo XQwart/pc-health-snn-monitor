@@ -83,7 +83,7 @@ def _measured_cpu_peak(minute: TelemetryMinuteOut) -> float | None:
 
 
 def _measured_cpu_residual(minute: TelemetryMinuteOut) -> float | None:
-    if "cpu_temp_c" in minute.filled_fields:
+    if minute.is_filled or "cpu_temp_c" in minute.filled_fields:
         return None
     residual = finite_float(minute.residual_cpu_c)
     if residual is not None:

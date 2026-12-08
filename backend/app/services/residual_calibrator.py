@@ -94,6 +94,7 @@ class ResidualCalibrator:
     _require_baseline: bool
     _profiles: dict[ModelProfileKey, _ModelCalibrationProfile]
     _active_profile_key: ModelProfileKey | None
+    _last_calibrated_profile_key: ModelProfileKey | None
     _manual_t_base_cpu_c: float | None
     _manual_t_base_gpu_c: float | None
     _observed_t_base_cpu_c: float | None
@@ -120,6 +121,7 @@ class ResidualCalibrator:
     def reset(self) -> None:
         self._profiles.clear()
         self._active_profile_key = None
+        self._last_calibrated_profile_key = None
         self._manual_t_base_cpu_c = None
         self._manual_t_base_gpu_c = None
         self._observed_t_base_cpu_c = None
@@ -127,6 +129,10 @@ class ResidualCalibrator:
         self._last_sigma_k = DEFAULT_DEVIATION_SIGMA_K
         self._last_manual_deviation_cpu_c = None
         self.reset_continuity()
+
+    @property
+    def last_calibrated_profile_key(self) -> ModelProfileKey | None:
+        return self._last_calibrated_profile_key
 
     def reset_continuity(self) -> None:
         """Reset minute continuity without dropping calibrated per-model profiles."""
@@ -195,6 +201,7 @@ class ResidualCalibrator:
         active_forecast: ForecastOut | None = None,
     ) -> bool:
         """Ingest one minute; return True on the transition to CALIBRATED."""
+        self._last_calibrated_profile_key = None
         self._sync_context_from_minute(thresholds, minute)
         prev_key = self._resolve_previous_profile_key(minute, previous_forecast)
         self._sync_active_profile_key(prev_key, active_forecast)
@@ -220,6 +227,8 @@ class ResidualCalibrator:
                 cpu_measured - predicted,
                 self._min_pairs,
             )
+            if just_calibrated:
+                self._last_calibrated_profile_key = prev_key
 
         self._advance_continuity_state(
             minute.timestamp,
@@ -252,8 +261,9 @@ class ResidualCalibrator:
         thresholds: ThresholdsOut | None = None,
         *,
         t_base_override: tuple[float | None, float | None] | None = None,
+        profile_key: ModelProfileKey | None = None,
     ) -> CalibrationOut:
-        profile = self._active_profile()
+        profile = self._resolve_profile(profile_key)
         pairs = profile.pairs_collected if profile is not None else 0
         calibrated = profile.calibrated if profile is not None else False
         state = self._resolve_status_enum(pairs, calibrated)
@@ -297,10 +307,17 @@ class ResidualCalibrator:
             deviation_cpu_c=deviation,
         )
 
-    def _active_profile(self) -> _ModelCalibrationProfile | None:
-        if self._active_profile_key is None:
+    def _resolve_profile(
+        self,
+        profile_key: ModelProfileKey | None,
+    ) -> _ModelCalibrationProfile | None:
+        key = self._active_profile_key if profile_key is None else profile_key
+        if key is None:
             return None
-        return self._profiles.get(self._active_profile_key)
+        return self._profiles.get(key)
+
+    def _active_profile(self) -> _ModelCalibrationProfile | None:
+        return self._resolve_profile(None)
 
     @staticmethod
     def _resolve_status_enum(pairs: int, calibrated: bool) -> CalibrationStatusEnum:

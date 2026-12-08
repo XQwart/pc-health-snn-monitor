@@ -125,11 +125,21 @@ class AlertService:
             calibration=calibration,
             deviation=deviation_ctx,
         )
+        completed_calibration = (
+            self._calibrator.status(
+                thresholds,
+                t_base_override=t_base_override,
+                profile_key=self._calibrator.last_calibrated_profile_key,
+            )
+            if just_calibrated
+            and self._calibrator.last_calibrated_profile_key is not None
+            else calibration
+        )
         emitted = self._sync_events(
             minute,
             incidents,
             just_calibrated=just_calibrated,
-            calibration=calibration,
+            calibration=completed_calibration,
         )
         return EvaluationResult(
             health=health,
