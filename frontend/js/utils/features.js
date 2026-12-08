@@ -47,34 +47,22 @@ export function featureDelta(samples, field, minutes) {
 
 /**
  * Extracts the 11 common hardware features from the latest minute sample.
- * Prefers server-computed deltas when present, falling back to exact local deltas.
+ * A server-supplied null means the change is unknown. Only demo data computes it locally.
  */
 export function commonReadings(samples) {
   const list = Array.isArray(samples) ? samples : [];
   const latest = list.length > 0 ? list[list.length - 1] : null;
   const value = (field) => (latest && isFiniteNumber(latest[field]) ? latest[field] : null);
 
-  const cpuTempDelta1 =
-    latest && isFiniteNumber(latest.cpuTempDelta1)
-      ? latest.cpuTempDelta1
-      : featureDelta(list, 'cpuTemp', 1);
-
-  const cpuTempDelta5 =
-    latest && isFiniteNumber(latest.cpuTempDelta5)
-      ? latest.cpuTempDelta5
-      : featureDelta(list, 'cpuTemp', 5);
-
-  const cpuUtilDelta5 =
-    latest && isFiniteNumber(latest.cpuUtilDelta5)
-      ? latest.cpuUtilDelta5
-      : featureDelta(list, 'cpuUtil', 5);
+  const delta = (field, source, minutes) =>
+    latest && Object.hasOwn(latest, field) ? value(field) : featureDelta(list, source, minutes);
 
   return {
     cpuTemp: value('cpuTemp'),
-    cpuTempDelta1,
-    cpuTempDelta5,
+    cpuTempDelta1: delta('cpuTempDelta1', 'cpuTemp', 1),
+    cpuTempDelta5: delta('cpuTempDelta5', 'cpuTemp', 5),
     cpuUtil: value('cpuUtil'),
-    cpuUtilDelta5,
+    cpuUtilDelta5: delta('cpuUtilDelta5', 'cpuUtil', 5),
     memUsed: value('memUsed'),
     gpuTemp: value('gpuTemp'),
     gpuPower: value('gpuPower'),

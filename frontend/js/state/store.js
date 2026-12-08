@@ -16,6 +16,15 @@ import { downloadDemoCsv, downloadDemoJson, triggerBlobDownload } from '../utils
 import { evaluateState } from '../utils/state.js';
 
 const THEME_STORAGE_KEY = 'monitor-theme';
+const HISTORY_LIMIT = 60;
+
+export function isSessionActive(state) {
+  return state.sessionState === 'running' || state.sessionState === 'paused';
+}
+
+export function isReplaySession(state) {
+  return state.sessionMode === 'replay' || state.sessionMode === 'uploaded';
+}
 
 function readInitialTheme() {
   const fromDom = document.documentElement.dataset.theme;
@@ -63,12 +72,14 @@ export function createStore() {
     streamStatus: 'disconnected',
     streamTransport: 'none',
 
+    sessionId: null,
     sessionState: 'idle',
     sessionMode: null,
     sessionFilename: null,
     speed: 10,
     progress: null,
     activeModel: 'demo_snn',
+    knpConnected: false,
     selectedModel: 'auto',
     models: [],
     recordings: [],
@@ -104,6 +115,7 @@ export function createStore() {
 
   const listeners = new Set();
   let streamClient = null;
+  let streamSessionRevision = 0;
   let liveSnapshot = {
     device: null,
     thresholds: { ...DEFAULT_THRESHOLDS },
@@ -157,25 +169,31 @@ export function createStore() {
     });
   }
 
-  function applySessionDto(dto) {
+  function applySessionDto(dto, hasSnapshotHistory = false) {
     if (!dto) return;
+    const sessionId = dto.session_id ?? null;
+    const sessionChanged = sessionId !== state.sessionId;
     const rawThresholds = dto.thresholds || liveSnapshot.rawThresholds;
     const mappedThresholds = dto.thresholds
       ? mapThresholdsFromDto(dto.thresholds)
       : liveSnapshot.thresholds;
     const mappedDevice = dto.device ? mapDeviceFromDto(dto.device) : liveSnapshot.device;
     const mappedForecast =
-      dto.forecast !== undefined ? mapForecastFromDto(dto.forecast) : liveSnapshot.forecast;
+      dto.forecast !== undefined || sessionChanged
+        ? mapForecastFromDto(dto.forecast)
+        : liveSnapshot.forecast;
     const mappedTick = dto.latest_tick
       ? mapTickFromDto(dto.latest_tick, rawThresholds)
-      : liveSnapshot.latestTick;
+      : sessionChanged ? null : liveSnapshot.latestTick;
 
-    let samples = liveSnapshot.samples;
+    const clearHistory = sessionChanged && !hasSnapshotHistory;
+    let samples = clearHistory ? [] : liveSnapshot.samples;
+    const events = clearHistory ? [] : liveSnapshot.events;
     if (dto.latest_minute) {
       samples = appendMinuteSample(
         samples,
         mapMinutePointFromDto(dto.latest_minute, rawThresholds),
-        60,
+        HISTORY_LIMIT,
       );
     }
 
@@ -191,15 +209,21 @@ export function createStore() {
       latestTick: mappedTick,
       forecast: mappedForecast,
       evaluation: mappedHealth,
+      events,
     };
 
     const patch = {
+      sessionId,
       sessionState: dto.state || 'idle',
       sessionMode: dto.mode ?? null,
       sessionFilename: dto.filename ?? null,
-      speed: typeof dto.speed === 'number' && Number.isFinite(dto.speed) ? dto.speed : state.speed,
+      speed: ['running', 'paused'].includes(dto.state) &&
+        ['replay', 'uploaded'].includes(dto.mode) && Number.isFinite(dto.speed)
+        ? dto.speed
+        : state.speed,
       progress: dto.progress ?? null,
       activeModel: dto.active_model || state.activeModel,
+      knpConnected: dto.knp_connected ?? state.knpConnected,
       calibration: dto.calibration ?? null,
       error: dto.error_message || null,
     };
@@ -213,6 +237,7 @@ export function createStore() {
         latestTick: mappedTick,
         forecast: mappedForecast,
         evaluation: mappedHealth,
+        events,
       });
     }
 
@@ -242,9 +267,9 @@ export function createStore() {
       };
 
       if (payload.session) {
-        applySessionDto(payload.session);
-      }
-      if (state.appMode === 'live') {
+        streamSessionRevision += 1;
+        applySessionDto(payload.session, true);
+      } else if (state.appMode === 'live') {
         setState({ samples: liveSnapshot.samples, events: liveSnapshot.events });
       }
       return;
@@ -264,7 +289,7 @@ export function createStore() {
 
     if (message.type === 'minute' && payload && payload.point) {
       const point = mapMinutePointFromDto(payload.point, liveSnapshot.rawThresholds);
-      const nextSamples = appendMinuteSample(liveSnapshot.samples, point, 60);
+      const nextSamples = appendMinuteSample(liveSnapshot.samples, point, HISTORY_LIMIT);
       const nextForecast =
         payload.forecast !== undefined
           ? mapForecastFromDto(payload.forecast)
@@ -301,6 +326,7 @@ export function createStore() {
     }
 
     if (message.type === 'status' && payload) {
+      streamSessionRevision += 1;
       applySessionDto(payload);
       return;
     }
@@ -322,7 +348,7 @@ export function createStore() {
           setState({ streamStatus, streamTransport });
         },
       },
-      { includeHistory: true, historyLimit: 30 },
+      { includeHistory: true, historyLimit: HISTORY_LIMIT },
     );
     streamClient.connect();
   }
@@ -341,7 +367,7 @@ export function createStore() {
         apiClient.getSystemInfo(),
         apiClient.getModels(),
         apiClient.getSessionState(),
-        apiClient.getTelemetryHistory({ resolution: 'minute', limit: 60 }),
+        apiClient.getTelemetryHistory({ resolution: 'minute', limit: HISTORY_LIMIT }),
         apiClient.getEvents({ limit: 100, offset: 0 }),
         apiClient.getThresholds(),
       ]);
@@ -396,10 +422,14 @@ export function createStore() {
       selectedRecordingId,
       models,
       activeModel: sessionData?.active_model || modelsData?.active_model || state.health?.active_model || 'knp_snn',
+      knpConnected: sessionData?.knp_connected ?? state.health?.knp_connected ?? false,
+      sessionId: sessionData?.session_id ?? null,
       sessionState: sessionData?.state || 'idle',
       sessionMode: sessionData?.mode ?? null,
       sessionFilename: sessionData?.filename ?? null,
-      speed: sessionData?.speed ?? state.speed,
+      speed: ['replay', 'uploaded'].includes(sessionData?.mode)
+        ? sessionData.speed ?? state.speed
+        : state.speed,
       progress: sessionData?.progress ?? null,
       calibration: sessionData?.calibration || historyData?.calibration || null,
       device: mappedDevice,
@@ -442,6 +472,13 @@ export function createStore() {
     } finally {
       setState({ busy: false });
     }
+  }
+
+  async function applySessionResponse(request) {
+    const revision = streamSessionRevision;
+    const dto = await request();
+    // The stream may have already delivered a newer state (e.g. a short replay completed).
+    if (revision === streamSessionRevision) applySessionDto(dto);
   }
 
   /* Sync system theme & cross-tab theme updates */
@@ -627,15 +664,12 @@ export function createStore() {
     },
 
     async startLive() {
-      const deviceId = /^pc\d+$/.test(state.device?.id || '') ? state.device.id : 'pc1';
-      await runBusyAction(async () => {
-        const dto = await apiClient.startLive({
-          device_id: deviceId,
+      await runBusyAction(() =>
+        applySessionResponse(() => apiClient.startLive({
           gpu_backend: 'auto',
           model: state.selectedModel,
-        });
-        applySessionDto(dto);
-      });
+        })),
+      );
     },
 
     async startReplay(fileId) {
@@ -644,20 +678,20 @@ export function createStore() {
         setState({ error: 'Выберите CSV-запись для воспроизведения.' });
         return;
       }
-      await runBusyAction(async () => {
-        const dto = await apiClient.startReplay({
+      await runBusyAction(() =>
+        applySessionResponse(() => apiClient.startReplay({
           file_id: targetId,
           speed: state.speed,
           model: state.selectedModel,
           loop: false,
-        });
-        applySessionDto(dto);
-      });
+        })),
+      );
     },
 
-    async uploadLog(file, source = 'auto', autoStart = true) {
+    async uploadLog(file, source = 'auto') {
       if (!file) return;
       const deviceId = /^pc\d+$/.test(state.device?.id || '') ? state.device.id : 'pc1';
+      const { speed, selectedModel } = state;
       await runBusyAction(async () => {
         const res = await apiClient.uploadLog({
           file,
@@ -665,74 +699,54 @@ export function createStore() {
           device_id: deviceId,
           timezone: state.device?.timeZone || 'Asia/Yekaterinburg',
           allow_partial: false,
-          auto_start: autoStart,
-          speed: state.speed,
+          auto_start: false,
         });
 
         try {
           const sysInfo = await apiClient.getSystemInfo();
-          const recordings = Array.isArray(sysInfo?.available_recordings)
-            ? sysInfo.available_recordings
-            : state.recordings;
-          setState({
-            recordings,
-            selectedRecordingId: res.file_id || state.selectedRecordingId,
-          });
+          if (Array.isArray(sysInfo?.available_recordings)) {
+            setState({ recordings: sysInfo.available_recordings });
+          }
         } catch {
-          setState({ selectedRecordingId: res.file_id || state.selectedRecordingId });
+          /* The upload response still contains enough data to select the file. */
         }
-
-        if (res.session) {
-          applySessionDto(res.session);
+        if (!state.recordings.some((rec) => rec.file_id === res.file_id)) {
+          setState({ recordings: [...state.recordings, { ...res, rows: res.rows_written }] });
         }
+        setState({ selectedRecordingId: res.file_id });
+        // Upload auto_start always uses auto. Start separately with the UI selection.
+        await applySessionResponse(() => apiClient.startReplay({
+          file_id: res.file_id,
+          speed,
+          model: selectedModel,
+        }));
       });
     },
 
     async pause() {
-      await runBusyAction(async () => {
-        const dto = await apiClient.pauseSession();
-        applySessionDto(dto);
-      });
+      await runBusyAction(() => applySessionResponse(() => apiClient.pauseSession()));
     },
 
     async resume() {
-      await runBusyAction(async () => {
-        const dto = await apiClient.resumeSession();
-        applySessionDto(dto);
-      });
+      await runBusyAction(() => applySessionResponse(() => apiClient.resumeSession()));
     },
 
     async stop() {
-      await runBusyAction(async () => {
-        const dto = await apiClient.stopSession();
-        applySessionDto(dto);
-      });
+      await runBusyAction(() => applySessionResponse(() => apiClient.stopSession()));
     },
 
     async reset() {
-      await runBusyAction(async () => {
-        const dto = await apiClient.resetSession();
-        liveSnapshot = {
-          ...liveSnapshot,
-          samples: [],
-          latestTick: null,
-          forecast: null,
-          events: [],
-        };
-        setState({ samples: [], latestTick: null, forecast: null, events: [] });
-        applySessionDto(dto);
-      });
+      await runBusyAction(() => applySessionResponse(() => apiClient.resetSession()));
     },
 
     async setSpeed(speed) {
       const numeric = Number(speed);
       if (!Number.isFinite(numeric) || numeric < 0.5 || numeric > 120) return;
-      setState({ speed: numeric });
-      if (state.appMode === 'live' && (state.sessionState === 'running' || state.sessionState === 'paused')) {
-        await runBusyAction(async () => {
-          const dto = await apiClient.updateSpeed(numeric);
-          applySessionDto(dto);
-        });
+      if (state.appMode === 'live' && isSessionActive(state)) {
+        if (!isReplaySession(state)) return;
+        await runBusyAction(() => applySessionResponse(() => apiClient.updateSpeed(numeric)));
+      } else {
+        setState({ speed: numeric });
       }
     },
 
