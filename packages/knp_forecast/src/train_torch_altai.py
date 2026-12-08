@@ -337,20 +337,28 @@ class EndToEndHybridV2(nn.Module):
         b_bits: int = 3,
         alpha1: float = 1.2,
         head_layers: int = 1,
+        *,
+        n_input_metrics: int | None = None,
+        level_context: bool = False,
     ) -> None:
         super().__init__()
         self.head_layers = int(head_layers)
-        self.host = HybridAltAINetV2(code=code, window=window, f_m=f_m, b_bits=b_bits, alpha1=alpha1)
+        self.host = HybridAltAINetV2(
+            code=code, window=window, f_m=f_m, b_bits=b_bits, alpha1=alpha1,
+            n_input_metrics=n_input_metrics, level_context=level_context,
+        )
 
         n_m = len(code.metrics)
         in_per_m = f_m * b_bits
-        n_host_sp = n_m * in_per_m
+        n_host_sp = self.host.n_metrics * in_per_m
         out_m = code.metric_of_output()
+        separate_inputs = self.host.n_metrics != n_m
 
         if self.head_layers == 1:
-            mask_o = np.zeros((code.n_outputs, n_host_sp), dtype=np.bool_)
-            for out_i, jm in enumerate(out_m):
-                mask_o[out_i, jm * in_per_m : (jm + 1) * in_per_m] = True
+            mask_o = np.full((code.n_outputs, n_host_sp), separate_inputs, dtype=np.bool_)
+            if not separate_inputs:
+                for out_i, jm in enumerate(out_m):
+                    mask_o[out_i, jm * in_per_m : (jm + 1) * in_per_m] = True
             self.hidden_snn: AltAILIFLayer | None = None
             self.output_snn = AltAILIFLayer(
                 in_features=n_host_sp,
@@ -366,6 +374,8 @@ class EndToEndHybridV2(nn.Module):
                 bias_init=-1.6,
             )
         elif self.head_layers == 2:
+            if separate_inputs:
+                raise ValueError("Разное число входов и целей поддерживает только однослойная голова")
             # Накопительная 2-слойная SNN-голова (do_not_save=False) внутри бюджета <= 16 ядер
             n_h_per_m = 2
             n_h = n_m * n_h_per_m
