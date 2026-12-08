@@ -1301,11 +1301,11 @@ from realtime_features import (
 
 ### 4.4 Клиент KNP-сервиса прогноза (`127.0.0.1:8001`) и отказоустойчивый fallback
 
-Спайковая сеть запускается отдельно внутри локального Docker-контейнера `datacenter-knp-runtime` и слушает порт `127.0.0.1:8001`. Бэкенд общается с ней по единому HTTP-контракту через общий `httpx.AsyncClient` из `app.state.knp_http_client`:
+Гибридная модель запускается в сервисе [`knp-inference`](../knp_inference/README.md): CNN выполняется в ONNX Runtime, спайковое ядро — в KNP. Для бэкенда на хосте сервис доступен по `127.0.0.1:8001`, а в той же сети Compose — по `knp-inference:8001`. Бэкенд общается с ним через общий `httpx.AsyncClient` из `app.state.knp_http_client`:
 
 - **`GET http://127.0.0.1:8001/health`** ->
   ```json
-  { "status": "ok", "model_name": "knp_snn", "model_version": "snn-m100-apr2022-v1", "ready": true }
+  { "status": "ok", "model_name": "knp_snn", "model_version": "snn-m100-apr2022-hybrid-v2", "ready": true }
   ```
 - **`POST http://127.0.0.1:8001/predict`** ->
   - Запрос:
@@ -1337,7 +1337,7 @@ from realtime_features import (
       "pred_cpu_temp_c": 89.5,
       "pred_gpu_temp_c": null,
       "model_name": "knp_snn",
-      "model_version": "snn-m100-apr2022-v1",
+      "model_version": "snn-m100-apr2022-hybrid-v2",
       "inference_ms": 3.8
     }
     ```
