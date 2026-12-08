@@ -9,6 +9,7 @@ build/
 .mypy_cache/
 .ruff_cache/
 .venv/
+.venv*/
 venv/
 env/
 
@@ -31,6 +32,8 @@ env/
 *.pth
 *.ckpt
 *.onnx
+*.joblib
+*.npz
 
 # Environment & secrets
 .env
