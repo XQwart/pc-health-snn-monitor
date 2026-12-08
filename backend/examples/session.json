@@ -1,5 +1,5 @@
 {
-  "session_id": "sess_8215d0879e21",
+  "session_id": "sess_eeb88893946f",
   "state": "completed",
   "mode": "replay",
   "file_id": "rec_pc2_demo_20261207",
@@ -22,7 +22,7 @@
     "current_row": 540,
     "total_rows": 540,
     "percent": 100.0,
-    "elapsed_s": 4.494
+    "elapsed_s": 4.493
   },
   "active_model": "knp_snn",
   "model_version": "snn-m100-apr2022-hybrid-v2",
@@ -33,6 +33,7 @@
     "min_pairs_required": 5,
     "t_base_cpu_c": null,
     "t_base_gpu_c": null,
+    "mean_error_cpu_c": null,
     "sigma_cpu_c": null,
     "deviation_cpu_c": null
   },

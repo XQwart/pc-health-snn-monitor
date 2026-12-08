@@ -1,8 +1,8 @@
 {
   "report_version": "1.0",
-  "generated_at": "2026-12-08T15:12:58Z",
+  "generated_at": "2026-12-08T18:17:25Z",
   "session": {
-    "session_id": "sess_8215d0879e21",
+    "session_id": "sess_eeb88893946f",
     "state": "completed",
     "mode": "replay",
     "file_id": "rec_pc2_demo_20261207",
@@ -43,6 +43,7 @@
     "min_pairs_required": 5,
     "t_base_cpu_c": null,
     "t_base_gpu_c": null,
+    "mean_error_cpu_c": null,
     "sigma_cpu_c": null,
     "deviation_cpu_c": null
   },
@@ -59,7 +60,7 @@
   },
   "events": [
     {
-      "id": "evt_d3c71285a926",
+      "id": "evt_1fe2bb1ab863",
       "device_id": "pc2",
       "severity": "critical",
       "status": "resolved",

@@ -2,7 +2,7 @@
   "type": "event",
   "timestamp": "2026-12-07T10:25:00Z",
   "payload": {
-    "id": "evt_d3c71285a926",
+    "id": "evt_1fe2bb1ab863",
     "device_id": "pc2",
     "severity": "critical",
     "status": "resolved",

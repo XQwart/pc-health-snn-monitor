@@ -74,6 +74,7 @@
       "min_pairs_required": 5,
       "t_base_cpu_c": null,
       "t_base_gpu_c": null,
+      "mean_error_cpu_c": null,
       "sigma_cpu_c": null,
       "deviation_cpu_c": null
     }

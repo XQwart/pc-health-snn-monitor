@@ -4,7 +4,7 @@
   "uptime_s": 0.012,
   "knp_connected": true,
   "knp_status": "online",
-  "knp_latency_ms": 0.38,
+  "knp_latency_ms": 0.42,
   "active_model": "knp_snn",
   "model_version": "snn-m100-apr2022-hybrid-v2",
   "live_sensors_available": true,

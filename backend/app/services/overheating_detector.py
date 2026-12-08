@@ -39,6 +39,14 @@ _UNKNOWN_DESCRIPTION: Final[str] = (
     "Нет актуальных измерений температуры CPU. "
     "Проверьте датчики или запустите сессию мониторинга."
 )
+_FLOAT_BOUNDARY_EPS: Final[float] = 1e-12
+
+
+@dataclass(frozen=True, slots=True)
+class DeviationContext:
+    cpu_deviation_c: float | None = None
+    profile_key: tuple[str, str] | None = None
+    use_threshold_fallback: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +83,7 @@ def _measured_cpu_peak(minute: TelemetryMinuteOut) -> float | None:
 
 
 def _measured_cpu_residual(minute: TelemetryMinuteOut) -> float | None:
-    if "cpu_temp_c" in minute.filled_fields:
+    if minute.is_filled or "cpu_temp_c" in minute.filled_fields:
         return None
     residual = finite_float(minute.residual_cpu_c)
     if residual is not None:
@@ -188,10 +196,12 @@ class _ConsecutiveRunCounter:
 
     count: int
     last_timestamp: str | None
+    last_profile_key: tuple[str, str] | None
 
     def __init__(self) -> None:
         self.count = 0
         self.last_timestamp = None
+        self.last_profile_key = None
 
     def update(
         self,
@@ -199,20 +209,27 @@ class _ConsecutiveRunCounter:
         exceeded: bool,
         *,
         history_reset: bool,
+        profile_key: tuple[str, str] | None = None,
     ) -> int:
         if history_reset or not exceeded:
             self.reset()
             return 0
-        if self.count > 0 and is_consecutive_minute(self.last_timestamp, timestamp):
+        if (
+            self.count > 0
+            and self.last_profile_key == profile_key
+            and is_consecutive_minute(self.last_timestamp, timestamp)
+        ):
             self.count += 1
         else:
             self.count = 1
         self.last_timestamp = timestamp
+        self.last_profile_key = profile_key
         return self.count
 
     def reset(self) -> None:
         self.count = 0
         self.last_timestamp = None
+        self.last_profile_key = None
 
 
 class OverheatingDetector:
@@ -236,11 +253,11 @@ class OverheatingDetector:
         thresholds: ThresholdsOut,
         *,
         calibration: CalibrationOut | None = None,
-        effective_deviation_cpu_c: float | None = None,
+        deviation: DeviationContext | None = None,
     ) -> tuple[HealthAssessmentOut, list[IncidentSpec]]:
         """Evaluate critical and warning rules with priority critical > warning."""
         channels = self._build_channel_residuals(
-            minute, forecast, thresholds, effective_deviation_cpu_c
+            minute, forecast, thresholds, deviation
         )
         critical = self._collect_critical_incidents(minute, thresholds)
         if critical:
@@ -261,25 +278,38 @@ class OverheatingDetector:
         minute: TelemetryMinuteOut,
         forecast: ForecastOut | None,
         thresholds: ThresholdsOut,
-        effective_deviation_cpu_c: float | None,
+        deviation: DeviationContext | None,
     ) -> tuple[_ChannelResidual, _ChannelResidual]:
         cpu_res = _measured_cpu_residual(minute)
+        ctx = deviation or DeviationContext()
         eff_cpu = (
-            effective_deviation_cpu_c
-            if effective_deviation_cpu_c is not None
+            ctx.cpu_deviation_c
+            if ctx.cpu_deviation_c is not None or not ctx.use_threshold_fallback
             else thresholds.deviation_cpu_c
+        )
+        cpu_exceeded = (
+            cpu_res is not None
+            and eff_cpu is not None
+            and cpu_res > eff_cpu + _FLOAT_BOUNDARY_EPS
         )
         cpu_run = self._cpu_dev_counter.update(
             minute.timestamp,
-            cpu_res is not None and eff_cpu is not None and cpu_res > eff_cpu,
+            cpu_exceeded,
             history_reset=minute.history_reset,
+            profile_key=ctx.profile_key,
         )
         gpu_res = _measured_gpu_residual(minute)
         eff_gpu = thresholds.deviation_gpu_c
+        gpu_exceeded = (
+            gpu_res is not None
+            and eff_gpu is not None
+            and gpu_res > eff_gpu + _FLOAT_BOUNDARY_EPS
+        )
         gpu_run = self._gpu_dev_counter.update(
             minute.timestamp,
-            gpu_res is not None and eff_gpu is not None and gpu_res > eff_gpu,
+            gpu_exceeded,
             history_reset=minute.history_reset,
+            profile_key=ctx.profile_key,
         )
         return (
             _ChannelResidual(

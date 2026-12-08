@@ -349,10 +349,12 @@ async def test_patch_thresholds_validation_t_base_and_corridor_recalculation(
         await wait_for_state(app, "completed", timeout_s=5.0)
 
         state_before = (await client.get(f"{API_PREFIX}/session/state")).json()
+        mean_err = state_before["calibration"]["mean_error_cpu_c"]
         sigma = state_before["calibration"]["sigma_cpu_c"]
+        assert mean_err is not None
         assert sigma is not None and sigma > 0
         dev_3x = state_before["calibration"]["deviation_cpu_c"]
-        assert dev_3x == pytest.approx(3.0 * sigma, abs=1e-3)
+        assert dev_3x == pytest.approx(mean_err + 3.0 * sigma, abs=1e-3)
 
         sigma_patch = await client.patch(
             f"{API_PREFIX}/thresholds",
@@ -361,7 +363,7 @@ async def test_patch_thresholds_validation_t_base_and_corridor_recalculation(
         assert sigma_patch.status_code == 200
         state_2x = (await client.get(f"{API_PREFIX}/session/state")).json()
         assert state_2x["calibration"]["deviation_cpu_c"] == pytest.approx(
-            2.0 * sigma, abs=1e-3
+            mean_err + 2.0 * sigma, abs=1e-3
         )
 
         manual_dev = await client.patch(
@@ -442,8 +444,11 @@ def test_residual_calibrator_unit_respects_manual_override_and_recalculate() -> 
 
     status = calibrator.status(thresholds)
     assert status.status is CalibrationStatusEnum.CALIBRATED
+    assert status.mean_error_cpu_c is not None
     assert status.sigma_cpu_c is not None
-    assert status.deviation_cpu_c == pytest.approx(3.0 * status.sigma_cpu_c, abs=1e-3)
+    assert status.deviation_cpu_c == pytest.approx(
+        status.mean_error_cpu_c + 3.0 * status.sigma_cpu_c, abs=1e-3
+    )
 
     manual = calibrator.recalculate(
         ThresholdsOut(deviation_sigma_k=3.0, deviation_cpu_c=5.5)

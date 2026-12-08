@@ -18,12 +18,18 @@ from ..schemas.telemetry_schemas import (
 )
 from ..schemas.threshold_schemas import ThresholdsOut
 from .overheating_detector import (
+    DeviationContext,
     IncidentSpec,
     OverheatingDetector,
     base_metrics_snapshot,
     unknown_health,
 )
-from .residual_calibrator import ResidualCalibrator, _Unset
+from .residual_calibrator import (
+    ModelProfileKey,
+    ResidualCalibrator,
+    _Unset,
+    profile_key_from_forecast,
+)
 
 CODE_CRIT_CPU_TEMP: Final[str] = AlertCode.CRIT_CPU_TEMP.value
 CODE_CRIT_CPU_THROTTLE: Final[str] = AlertCode.CRIT_CPU_THROTTLE.value
@@ -54,6 +60,7 @@ class EvaluationResult:
     health: HealthAssessmentOut
     emitted_events: list[AlertEventOut]
     calibration: CalibrationOut
+    forecast_deviation_cpu_c: float | None = None
 
 
 class AlertService:
@@ -79,29 +86,66 @@ class AlertService:
         minute: TelemetryMinuteOut,
         forecast: ForecastOut | None,
         thresholds: ThresholdsOut,
+        *,
+        previous_forecast: ForecastOut | None = None,
+        use_minute_baselines: bool = False,
     ) -> EvaluationResult:
         """Evaluate a finalized minute, update incidents, and emit changed events."""
-        just_calibrated = self._calibrator.observe(minute, thresholds)
-        calibration = self._calibrator.status(thresholds)
-        effective_dev = self._calibrator.effective_deviation_cpu_c(thresholds)
+        just_calibrated = self._calibrator.observe(
+            minute,
+            thresholds,
+            previous_forecast=previous_forecast,
+            active_forecast=forecast,
+        )
+        t_base_override = (
+            (minute.cpu_temp_base_c, minute.gpu_temp_base_c)
+            if use_minute_baselines
+            else None
+        )
+        calibration = self._calibrator.status(
+            thresholds,
+            t_base_override=t_base_override,
+        )
+        deviation_ctx = self._build_deviation_context(
+            minute,
+            thresholds,
+            previous_forecast=previous_forecast,
+            strict_previous=use_minute_baselines,
+        )
+        forecast_dev = (
+            self._calibrator.deviation_for_forecast(forecast, thresholds)
+            if forecast is not None
+            else calibration.deviation_cpu_c
+        )
 
         health, incidents = self._detector.evaluate(
             minute,
             forecast,
             thresholds,
             calibration=calibration,
-            effective_deviation_cpu_c=effective_dev,
+            deviation=deviation_ctx,
+        )
+        completed_calibration = (
+            self._calibrator.status(
+                thresholds,
+                t_base_override=t_base_override,
+                profile_key=self._calibrator.last_calibrated_profile_key,
+            )
+            if just_calibrated
+            and self._calibrator.last_calibrated_profile_key is not None
+            else calibration
         )
         emitted = self._sync_events(
             minute,
             incidents,
             just_calibrated=just_calibrated,
-            calibration=calibration,
+            calibration=completed_calibration,
         )
         return EvaluationResult(
             health=health,
             emitted_events=emitted,
             calibration=calibration,
+            forecast_deviation_cpu_c=forecast_dev,
         )
 
     def calibration_status(
@@ -110,8 +154,16 @@ class AlertService:
     ) -> CalibrationOut:
         return self._calibrator.status(thresholds)
 
-    def effective_deviation_cpu_c(self, thresholds: ThresholdsOut) -> float | None:
-        return self._calibrator.effective_deviation_cpu_c(thresholds)
+    def effective_deviation_cpu_c(
+        self,
+        thresholds: ThresholdsOut,
+        *,
+        forecast: ForecastOut | None = None,
+    ) -> float | None:
+        return self._calibrator.effective_deviation_cpu_c(
+            thresholds,
+            forecast=forecast,
+        )
 
     def on_thresholds_updated(
         self,
@@ -127,6 +179,13 @@ class AlertService:
             fallback_t_base_gpu_c=fallback_t_base_gpu_c,
         )
 
+    def adopt_calibrator(self, calibrator: ResidualCalibrator) -> None:
+        self._calibrator.adopt_from(calibrator)
+
+    def reset_continuity(self) -> None:
+        self._calibrator.reset_continuity()
+        self._detector.reset_run_counters()
+
     def reset_run_counters(self) -> None:
         self._detector.reset_run_counters()
 
@@ -137,6 +196,39 @@ class AlertService:
     @staticmethod
     def unknown_health(timestamp: str | None = None) -> HealthAssessmentOut:
         return unknown_health(timestamp)
+
+    def _build_deviation_context(
+        self,
+        minute: TelemetryMinuteOut,
+        thresholds: ThresholdsOut,
+        *,
+        previous_forecast: ForecastOut | None,
+        strict_previous: bool,
+    ) -> DeviationContext:
+        if previous_forecast is not None:
+            key: ModelProfileKey | None = profile_key_from_forecast(previous_forecast)
+            dev = self._calibrator.deviation_for_forecast(previous_forecast, thresholds)
+            return DeviationContext(
+                cpu_deviation_c=dev,
+                profile_key=key,
+                use_threshold_fallback=False,
+            )
+        if strict_previous:
+            return DeviationContext(
+                cpu_deviation_c=None,
+                profile_key=None,
+                use_threshold_fallback=False,
+            )
+        fallback_key = (
+            (minute.active_model or "", "")
+            if minute.predicted_cpu_temp_c is not None
+            else None
+        )
+        return DeviationContext(
+            cpu_deviation_c=self._calibrator.effective_deviation_cpu_c(thresholds),
+            profile_key=fallback_key,
+            use_threshold_fallback=False,
+        )
 
     def _sync_events(
         self,
@@ -149,6 +241,7 @@ class AlertService:
         emitted: list[AlertEventOut] = []
 
         if just_calibrated:
+            mean_err = calibration.mean_error_cpu_c or 0.0
             sigma = calibration.sigma_cpu_c or 0.0
             dev = calibration.deviation_cpu_c or 0.0
             emitted.append(
@@ -160,11 +253,13 @@ class AlertService:
                         title="Калибровка отклонений завершена",
                         message=(
                             f"Собрано {calibration.pairs_collected} спокойных минут: "
-                            f"σ = {sigma:.2f} °C, порог отклонения = {dev:.2f} °C."
+                            f"μ = {mean_err:.2f} °C, σ = {sigma:.2f} °C, "
+                            f"порог отклонения = {dev:.2f} °C."
                         ),
                         timestamp=minute.timestamp,
                         metrics_snapshot={
                             "pairs_collected": calibration.pairs_collected,
+                            "mean_error_cpu_c": calibration.mean_error_cpu_c,
                             "sigma_cpu_c": calibration.sigma_cpu_c,
                             "deviation_cpu_c": calibration.deviation_cpu_c,
                             "t_base_cpu_c": calibration.t_base_cpu_c,
@@ -219,6 +314,7 @@ __all__ = [
     "CODE_DEV_GPU",
     "CODE_FC_CPU",
     "CODE_FC_GPU",
+    "DeviationContext",
     "EvaluationResult",
     "OverheatingDetector",
     "ResidualCalibrator",

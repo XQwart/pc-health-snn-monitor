@@ -15,6 +15,7 @@ from ..schemas.stream_events import (
     StreamEventType,
     TickPayload,
 )
+from ..schemas.telemetry_schemas import ForecastOut
 from .feature_pipeline_service import (
     FeaturePipelineService,
     MinuteContext,
@@ -29,8 +30,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class _MinuteInputs:
-    prev_pred_cpu: float | None
-    prev_pred_gpu: float | None
+    previous_forecast: ForecastOut | None
     requested_model: ModelSelection
     deviation_cpu_c: float | None
 
@@ -169,9 +169,10 @@ class SessionRunner:
             self._deps.feature_pipeline.reset_device(
                 device_id, keep_baseline=True, reason="loop"
             )
-            self._deps.alert_service.reset_run_counters()
+            self._deps.alert_service.reset_continuity()
             self._runtime.pending_forecast = None
             self._runtime.pending_forecast_ts = None
+            self._runtime.pending_forecast_device_id = None
 
         await self._deps.predictor.reset_device(device_id, notify_remote=notify_remote)
 
@@ -194,12 +195,13 @@ class SessionRunner:
         async with self._runtime.state_lock:
             if not self._runtime.is_active_run(run_id):
                 return
+            prev_fc = inputs.previous_forecast
             draft_minute = FeaturePipelineService.record_to_minute_out(
                 record,
                 MinuteContext(
                     active_model=outcome.forecast.model_name,
-                    predicted_cpu_temp_c=inputs.prev_pred_cpu,
-                    predicted_gpu_temp_c=inputs.prev_pred_gpu,
+                    predicted_cpu_temp_c=prev_fc.pred_cpu_temp_c if prev_fc else None,
+                    predicted_gpu_temp_c=prev_fc.pred_gpu_temp_c if prev_fc else None,
                 ),
             )
             fallback_events = self._record_fallback_transition_unlocked(record, outcome)
@@ -207,10 +209,12 @@ class SessionRunner:
                 draft_minute,
                 outcome.forecast,
                 self._runtime.thresholds,
+                previous_forecast=prev_fc,
+                use_minute_baselines=True,
             )
             forecast = with_forecast_bounds(
                 outcome.forecast,
-                eval_result.calibration.deviation_cpu_c,
+                eval_result.forecast_deviation_cpu_c,
             )
             finalized = draft_minute.model_copy(
                 update={
@@ -223,6 +227,7 @@ class SessionRunner:
             self._runtime.health = eval_result.health
             self._runtime.pending_forecast = forecast
             self._runtime.pending_forecast_ts = record.timestamp
+            self._runtime.pending_forecast_device_id = record.device_id
             status_snapshot = (
                 self._runtime.snapshot_unlocked(self._deps)
                 if (outcome.fallback_entered or outcome.fallback_recovered)
@@ -253,13 +258,14 @@ class SessionRunner:
         matched = (
             prev is not None
             and not record.history_reset
+            and prev.target_timestamp == record.timestamp
+            and self._runtime.pending_forecast_device_id == record.device_id
             and is_consecutive_minute(
                 self._runtime.pending_forecast_ts, record.timestamp
             )
         )
         return _MinuteInputs(
-            prev_pred_cpu=prev.pred_cpu_temp_c if matched and prev else None,
-            prev_pred_gpu=prev.pred_gpu_temp_c if matched and prev else None,
+            previous_forecast=prev if matched else None,
             requested_model=self._runtime.requested_model,
             deviation_cpu_c=self._deps.alert_service.effective_deviation_cpu_c(
                 self._runtime.thresholds

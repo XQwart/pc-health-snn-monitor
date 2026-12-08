@@ -66,6 +66,7 @@ class SessionRuntime:
     last_progress: ProgressOut | None
     pending_forecast: ForecastOut | None
     pending_forecast_ts: str | None
+    pending_forecast_device_id: str | None
 
     def __init__(self, system_service: SystemService) -> None:
         self.state_lock = asyncio.Lock()
@@ -82,6 +83,7 @@ class SessionRuntime:
         self.last_progress = None
         self.pending_forecast = None
         self.pending_forecast_ts = None
+        self.pending_forecast_device_id = None
         self.apply_host_defaults(system_service)
 
     def apply_host_defaults(self, system_service: SystemService) -> None:
@@ -101,6 +103,7 @@ class SessionRuntime:
         self.health = AlertService.unknown_health()
         self.pending_forecast = None
         self.pending_forecast_ts = None
+        self.pending_forecast_device_id = None
 
     def activate_unlocked(
         self,

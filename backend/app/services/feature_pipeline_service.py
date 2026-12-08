@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import csv
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum, auto
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from realtime_features import (
     DeviceBaseline,
@@ -23,12 +24,17 @@ from ..core.constants import (
     MINUTE_STEP_SECONDS,
 )
 from ..core.numeric import finite_float
+from ..core.time_utils import parse_utc_iso, utc_now
 from ..exceptions.base_exceptions import BadRequestError, UnprocessableEntityError
 from ..schemas.common_schemas import ModelIdEnum
 from ..schemas.event_schemas import HealthStatusEnum
 from ..schemas.session_schemas import StartSessionOptions
 from ..schemas.telemetry_schemas import TelemetryMinuteOut
 from ..schemas.threshold_schemas import ThresholdsOut, ThresholdsUpdateRequest
+from .sources.csv_replay_source import parse_unified_row
+
+if TYPE_CHECKING:
+    from ..repositories.recording_inspector import RecordingRecord
 
 MinuteRecord = MinuteFeatureRecord
 
@@ -82,6 +88,86 @@ def _resolve_model_name(active_model: ModelIdEnum | str | None) -> str | None:
     return active_model
 
 
+def _recording_boundary_timestamps(record: RecordingRecord) -> tuple[str, str]:
+    if record.first_timestamp and record.last_timestamp:
+        return record.first_timestamp, record.last_timestamp
+    first_ts: str | None = None
+    last_ts: str | None = None
+    with record.path.open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            ts = row.get("timestamp")
+            if first_ts is None:
+                first_ts = ts
+            last_ts = ts
+    if not first_ts or not last_ts:
+        raise UnprocessableEntityError("CSV не содержит строк данных.")
+    return first_ts, last_ts
+
+
+def validate_calibration_file(
+    calibration_record: RecordingRecord,
+    *,
+    target_device_id: str,
+    replay_recording: RecordingRecord | None = None,
+) -> None:
+    """Ensure calibration CSV belongs to target_device_id and strictly precedes run."""
+    cal_device = calibration_record.device.device_id
+    if cal_device != target_device_id:
+        raise UnprocessableEntityError(
+            "Калибровочная запись относится к другому устройству "
+            f"('{cal_device}' вместо '{target_device_id}')."
+        )
+    _, calib_last_ts = _recording_boundary_timestamps(calibration_record)
+    calib_last_min = parse_utc_iso(calib_last_ts).replace(second=0, microsecond=0)
+    if replay_recording is not None:
+        replay_first_ts, _ = _recording_boundary_timestamps(replay_recording)
+        replay_first_min = parse_utc_iso(replay_first_ts).replace(
+            second=0, microsecond=0
+        )
+        if calib_last_min >= replay_first_min:
+            raise UnprocessableEntityError(
+                "Калибровочная запись должна строго предшествовать первой минуте "
+                "воспроизведения."
+            )
+        return
+    now_min = utc_now().replace(second=0, microsecond=0)
+    if calib_last_min >= now_min:
+        raise UnprocessableEntityError(
+            "Калибровочная запись должна строго предшествовать текущей минуте "
+            "мониторинга."
+        )
+
+
+def aggregate_calibration_minutes(
+    path: str | Path,
+    *,
+    step_s: int,
+    baseline: DeviceBaseline | None = None,
+) -> list[MinuteFeatureRecord]:
+    """Aggregate a calibration CSV into minute records without online T_base."""
+    min_samples = (
+        MIN_SAMPLES_PER_MIN_60S
+        if step_s >= MINUTE_STEP_SECONDS
+        else MIN_SAMPLES_PER_MIN_1S
+    )
+    processor = MinuteFeatureProcessor(
+        ProcessorConfig(
+            min_samples_per_min=min_samples,
+            enable_online_baseline_fallback=False,
+        )
+    )
+    if baseline is not None and (
+        baseline.cpu_temp_base_c is not None or baseline.gpu_temp_base_c is not None
+    ):
+        processor.set_baseline(baseline.device_id, baseline)
+    records: list[MinuteFeatureRecord] = []
+    with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+        for raw_row in csv.DictReader(stream):
+            records.extend(processor.push(parse_unified_row(raw_row)))
+    records.extend(processor.flush())
+    return records
+
+
 class FeaturePipelineService:
     """Typed wrapper over `realtime_features.MinuteFeatureProcessor`."""
 
@@ -121,7 +207,7 @@ class FeaturePipelineService:
             baselines=dict(self._processor._baselines),
         )
 
-    def fit_baseline_from_csv(
+    def compute_baseline_from_csv(
         self,
         path: str | Path,
         device_id: str | None = None,
@@ -129,23 +215,21 @@ class FeaturePipelineService:
         method: Literal["median", "mean"] = "median",
         stages: tuple[str, ...] = _DEFAULT_BASELINE_STAGES,
     ) -> DeviceBaseline:
-        """Fit and register T_base from a Unified Format calibration CSV."""
+        """Compute T_base from a calibration CSV without mutating pipeline state."""
         try:
-            baseline = fit_csv_baseline(
+            return fit_csv_baseline(
                 path,
                 device_id=device_id,
                 method=method,
                 stages=stages,
                 config=self._default_config,
             )
-            self._processor.set_baseline(baseline.device_id, baseline)
-            return baseline
         except ValueError as exc:
             if (
                 stages == _DEFAULT_BASELINE_STAGES
                 and _NO_CALM_STAGES_FRAGMENT in str(exc)
             ):
-                return self._fit_with_fallback_stages(
+                return self._compute_with_fallback_stages(
                     path, device_id=device_id, method=method
                 )
             raise UnprocessableEntityError(
@@ -156,7 +240,28 @@ class FeaturePipelineService:
                 f"Ошибка чтения калибровочного файла: {exc}"
             ) from exc
 
-    def _fit_with_fallback_stages(
+    def register_baseline(self, baseline: DeviceBaseline) -> None:
+        self._processor.set_baseline(baseline.device_id, baseline)
+
+    def fit_baseline_from_csv(
+        self,
+        path: str | Path,
+        device_id: str | None = None,
+        *,
+        method: Literal["median", "mean"] = "median",
+        stages: tuple[str, ...] = _DEFAULT_BASELINE_STAGES,
+    ) -> DeviceBaseline:
+        """Fit and register T_base from a Unified Format calibration CSV."""
+        baseline = self.compute_baseline_from_csv(
+            path,
+            device_id=device_id,
+            method=method,
+            stages=stages,
+        )
+        self.register_baseline(baseline)
+        return baseline
+
+    def _compute_with_fallback_stages(
         self,
         path: str | Path,
         *,
@@ -164,15 +269,13 @@ class FeaturePipelineService:
         method: Literal["median", "mean"],
     ) -> DeviceBaseline:
         try:
-            baseline = fit_csv_baseline(
+            return fit_csv_baseline(
                 path,
                 device_id=device_id,
                 method=method,
                 stages=_FALLBACK_CALM_STAGES,
                 config=self._default_config,
             )
-            self._processor.set_baseline(baseline.device_id, baseline)
-            return baseline
         except (OSError, ValueError) as exc:
             raise UnprocessableEntityError(
                 f"Не удалось выполнить калибровку по файлу: {exc}"

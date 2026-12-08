@@ -37,6 +37,8 @@ class RecordingRecord:
     step_s: int
     is_uploaded: bool = False
     source_tool: str | None = None
+    first_timestamp: str | None = None
+    last_timestamp: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +231,8 @@ def _build_record(
         step_s=stats.step_s,
         is_uploaded=target.is_uploaded,
         source_tool=source_tool,
+        first_timestamp=stats.first_ts,
+        last_timestamp=stats.last_ts,
     )
 
 

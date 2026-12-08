@@ -24,6 +24,7 @@ class CalibrationOut(ResponseModel):
     min_pairs_required: int = Field(default=CALIBRATION_MIN_PAIRS, ge=1)
     t_base_cpu_c: FiniteFloat | None = None
     t_base_gpu_c: FiniteFloat | None = None
+    mean_error_cpu_c: FiniteFloat | None = None
     sigma_cpu_c: FiniteFloat | None = None
     deviation_cpu_c: FiniteFloat | None = None
 

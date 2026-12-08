@@ -315,12 +315,14 @@ async def test_calibration_file_id_prefits_t_base_on_start_replay(
         device_id="pc2",
         stage="idle",
         step_s=60,
+        start_iso="2026-12-07T09:50:00Z",
     )
     run_csv = build_minute_series_csv(
         [60.0, 62.0],
         device_id="pc2",
         stage="normal",
         step_s=60,
+        start_iso="2026-12-07T10:00:00Z",
     )
     async with open_test_app(tmp_path) as (app, client):
         cal_up = await client.post(
