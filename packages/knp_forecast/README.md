@@ -30,7 +30,7 @@ python packages/knp_forecast/src/train_m100_hybrid_v2.py \
   --data data/m100_apr2022 --output runs/m100_cpu_hybrid_v2
 ```
 
-Этот вариант использует окно телеметрии каждого узла и выбирает лучшую квантованную эпоху по RMSE на `val.parquet`. Экспорт содержит `hybrid_host.onnx` для CNN, `altai_spec.npz` для KNP, `hybrid_host_meta.npz` с весами декодера и `run.json` с параметрами подготовки окон. `--knp-backend /path/to/backend.so` добавляет сверку в KNP. Для повторной оценки без обучения передайте `--verify-run runs/m100_cpu_hybrid_v2` вместо `--output`. В отчёте сравнение спайкового ядра на одинаковых входных спайках отделено от сравнения двух реализаций CNN (ONNX Runtime и PyTorch). HTTP-сервис пока принимает только экспорт `train_m100_cpu.py` без CNN.
+Этот вариант использует окно телеметрии каждого узла и выбирает лучшую квантованную эпоху по RMSE на `val.parquet`. Экспорт содержит `hybrid_host.onnx` для CNN, `altai_spec.npz` для KNP, `hybrid_host_meta.npz` с весами декодера и `run.json` с параметрами подготовки окон. `--knp-backend /path/to/backend.so` добавляет сверку в KNP. Для повторной оценки без обучения передайте `--verify-run runs/m100_cpu_hybrid_v2` вместо `--output`. В отчёте сравнение спайкового ядра на одинаковых входных спайках отделено от сравнения двух реализаций CNN (ONNX Runtime и PyTorch). Этот экспорт используется [HTTP-сервисом](../../knp_inference/README.md).
 
 ## Исходные модели v2
 
