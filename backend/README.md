@@ -136,7 +136,7 @@ python -m pytest -q tools/recording/linux_telemetry_inventory_v0.7.0
 ruff check --select E,F,W,I,UP,B,SIM,C90,FURB,PLR0912,PLR0913,PLR0915 --config lint.mccabe.max-complexity=8 backend
 ```
 
-Для сквозной браузерной проверки (требуется установленный Chrome/Edge и Playwright):
+Для сквозной браузерной проверки (требуются Chrome и Playwright; датчики и KNP подменяются тестовыми реализациями):
 
 ```bash
 cd backend

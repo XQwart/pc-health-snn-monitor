@@ -1,3 +1,5 @@
+import { isReplaySession, isSessionActive } from '../state/store.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function iconSvg(symbolId) {
@@ -16,7 +18,24 @@ const SCENARIOS = [
   { id: 'critical', label: 'Критическое' },
 ];
 
-const SPEEDS = [1, 5, 10, 30, 60, 120];
+const SPEEDS = [0.5, 1, 5, 10, 30, 60, 120];
+const SESSION_LABELS = {
+  idle: 'Остановлено',
+  running: 'Запущено',
+  paused: 'На паузе',
+  completed: 'Завершено',
+  error: 'Ошибка сессии',
+};
+const CALIBRATION_LABELS = {
+  not_started: 'ожидание данных',
+  calibrating: 'сбор данных',
+  calibrated: 'завершена',
+};
+const RENDER_KEYS = [
+  'appMode', 'backendAvailable', 'initializing', 'busy', 'demoScenario', 'demoCpuOnly',
+  'sessionMode', 'sessionFilename', 'sessionState', 'recordings', 'selectedRecordingId',
+  'models', 'selectedModel', 'speed', 'knpConnected', 'health',
+];
 
 const IMPORT_SOURCES = [
   { id: 'auto', label: 'Авто-формат' },
@@ -29,8 +48,35 @@ const IMPORT_SOURCES = [
 
 export function mountControls(container, store) {
   let uploadSource = 'auto';
+  let previousState;
+  let previousCalibrationText;
+  let progressLabel;
+
+  function updateProgress(progress) {
+    if (!progressLabel) return;
+    progressLabel.hidden = typeof progress?.current_row !== 'number';
+    const total = typeof progress?.total_rows === 'number' ? ` / ${progress.total_rows}` : '';
+    const percent = Number.isFinite(progress?.percent) ? ` (${progress.percent.toFixed(0)}%)` : '';
+    progressLabel.textContent = progressLabel.hidden ? '' : `Строка ${progress.current_row}${total}${percent}`;
+  }
 
   function render(state) {
+    const { status, pairs_collected, min_pairs_required } = state.calibration ?? {};
+    const calibrationText = status
+      ? ` · Калибровка: ${CALIBRATION_LABELS[status] ?? status} (${pairs_collected}/${min_pairs_required} пар)`
+      : '';
+    // At high replay speeds, ticks arrive faster than a user can operate a replaced control.
+    if (previousState && RENDER_KEYS.every((key) => previousState[key] === state[key]) &&
+        calibrationText === previousCalibrationText) {
+      if (previousState.progress !== state.progress) {
+        updateProgress(state.progress);
+        previousState = state;
+      }
+      return;
+    }
+    previousState = state;
+    previousCalibrationText = calibrationText;
+    progressLabel = null;
     container.replaceChildren();
 
     /* Top row: mode info + Demo/Server switcher */
@@ -60,9 +106,9 @@ export function mountControls(container, store) {
             ? `воспроизведение ${state.sessionFilename || 'CSV'}`
             : 'ожидание запуска';
       heading.textContent = `Локальный сервер мониторинга (${modeName})`;
-      sub.textContent = state.calibration
-        ? `Калибровка: ${state.calibration.status} (${state.calibration.pairs_collected}/${state.calibration.min_pairs_required} пар)`
-        : 'Управление живым мониторингом, воспроизведением записей и загрузкой сторонних логов';
+      sub.textContent = state.sessionMode
+        ? `${SESSION_LABELS[state.sessionState] ?? ''}${calibrationText}`
+        : 'Выберите источник телеметрии';
     }
 
     textWrap.append(heading, sub);
@@ -81,13 +127,14 @@ export function mountControls(container, store) {
     demoModeBtn.type = 'button';
     demoModeBtn.textContent = 'Демо';
     demoModeBtn.setAttribute('aria-pressed', String(state.appMode === 'demo'));
+    demoModeBtn.disabled = state.busy || state.initializing;
     demoModeBtn.addEventListener('click', () => store.setAppMode('demo'));
 
     const liveModeBtn = document.createElement('button');
     liveModeBtn.type = 'button';
     liveModeBtn.textContent = 'Сервер';
     liveModeBtn.setAttribute('aria-pressed', String(state.appMode === 'live'));
-    liveModeBtn.disabled = state.busy;
+    liveModeBtn.disabled = state.busy || state.initializing;
     liveModeBtn.addEventListener('click', () => store.setAppMode('live'));
 
     modeSwitch.append(demoModeBtn, liveModeBtn);
@@ -127,7 +174,7 @@ export function mountControls(container, store) {
         const retryBtn = document.createElement('button');
         retryBtn.type = 'button';
         retryBtn.className = 'button button-secondary button-compact';
-        retryBtn.disabled = state.busy;
+        retryBtn.disabled = state.busy || state.initializing;
         retryBtn.textContent = 'Проверить сервер';
         retryBtn.addEventListener('click', () => store.retryBackend());
         actions.append(retryBtn);
@@ -139,6 +186,8 @@ export function mountControls(container, store) {
 
     /* Second row: Live/Replay/Upload/Playback controls when connected to FastAPI server */
     if (state.appMode === 'live' && state.backendAvailable) {
+      const active = isSessionActive(state);
+      const cannotStart = active || state.busy || state.initializing;
       const subRow = document.createElement('div');
       subRow.className = 'control-subrow';
 
@@ -149,7 +198,10 @@ export function mountControls(container, store) {
       const liveBtn = document.createElement('button');
       liveBtn.type = 'button';
       liveBtn.className = 'button button-primary button-compact';
-      liveBtn.disabled = state.busy || state.health?.live_sensors_available === false;
+      liveBtn.disabled = cannotStart || state.health?.live_sensors_available === false;
+      if (state.health?.live_sensors_available === false) {
+        liveBtn.title = 'На сервере недоступен датчик температуры CPU';
+      }
       liveBtn.append(iconSvg('i-play'), document.createTextNode('Живые датчики'));
       liveBtn.addEventListener('click', () => store.startLive());
       startGroup.append(liveBtn);
@@ -157,6 +209,7 @@ export function mountControls(container, store) {
       /* Recording dropdown + Replay button */
       const recSelect = document.createElement('select');
       recSelect.className = 'field-select';
+      recSelect.disabled = cannotStart;
       recSelect.setAttribute('aria-label', 'Запись CSV для воспроизведения');
       if (state.recordings.length === 0) {
         const opt = document.createElement('option');
@@ -178,13 +231,14 @@ export function mountControls(container, store) {
       const replayBtn = document.createElement('button');
       replayBtn.type = 'button';
       replayBtn.className = 'button button-secondary button-compact';
-      replayBtn.disabled = state.busy || !state.selectedRecordingId;
+      replayBtn.disabled = cannotStart || !state.selectedRecordingId;
       replayBtn.append(iconSvg('i-play'), document.createTextNode('Replay'));
       replayBtn.addEventListener('click', () => store.startReplay(state.selectedRecordingId));
 
       /* Upload log controls */
       const sourceSelect = document.createElement('select');
       sourceSelect.className = 'field-select';
+      sourceSelect.disabled = cannotStart;
       sourceSelect.setAttribute('aria-label', 'Формат стороннего лога');
       for (const src of IMPORT_SOURCES) {
         const opt = document.createElement('option');
@@ -204,7 +258,7 @@ export function mountControls(container, store) {
       fileInput.addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
         if (file) {
-          store.uploadLog(file, uploadSource, true);
+          store.uploadLog(file, uploadSource);
         }
         fileInput.value = '';
       });
@@ -212,7 +266,7 @@ export function mountControls(container, store) {
       const uploadBtn = document.createElement('button');
       uploadBtn.type = 'button';
       uploadBtn.className = 'button button-secondary button-compact';
-      uploadBtn.disabled = state.busy;
+      uploadBtn.disabled = cannotStart;
       uploadBtn.append(iconSvg('i-upload'), document.createTextNode('Загрузить CSV'));
       uploadBtn.addEventListener('click', () => fileInput.click());
 
@@ -224,16 +278,19 @@ export function mountControls(container, store) {
 
       const modelSelect = document.createElement('select');
       modelSelect.className = 'field-select';
+      modelSelect.disabled = cannotStart;
       modelSelect.setAttribute('aria-label', 'Модель прогнозирования');
-      const modelOptions = [
-        { id: 'auto', label: 'Модель: авто' },
-        { id: 'knp_snn', label: 'KNP SNN' },
-        { id: 'persistence', label: 'Persistence' },
+      const models = state.models.length ? state.models : [
+        { id: 'knp_snn', name: 'KNP SNN' },
+        { id: 'persistence', name: 'Persistence' },
       ];
+      const modelOptions = [{ id: 'auto', name: 'Модель: авто' }, ...models];
       for (const m of modelOptions) {
         const opt = document.createElement('option');
         opt.value = m.id;
-        opt.textContent = m.label;
+        opt.textContent = m.id === 'knp_snn' && !state.knpConnected
+          ? `${m.name} (нет связи)`
+          : m.name;
         opt.selected = m.id === state.selectedModel;
         modelSelect.append(opt);
       }
@@ -241,8 +298,10 @@ export function mountControls(container, store) {
 
       const speedSelect = document.createElement('select');
       speedSelect.className = 'field-select';
+      speedSelect.disabled = state.busy || state.initializing || (active && !isReplaySession(state));
       speedSelect.setAttribute('aria-label', 'Скорость воспроизведения');
-      for (const sp of SPEEDS) {
+      const speeds = SPEEDS.includes(state.speed) ? SPEEDS : [...SPEEDS, state.speed].sort((a, b) => a - b);
+      for (const sp of speeds) {
         const opt = document.createElement('option');
         opt.value = String(sp);
         opt.textContent = `${sp}x`;
@@ -254,9 +313,8 @@ export function mountControls(container, store) {
       const pauseResumeBtn = document.createElement('button');
       pauseResumeBtn.type = 'button';
       pauseResumeBtn.className = 'button button-secondary button-compact';
-      const isRunning = state.sessionState === 'running';
       const isPaused = state.sessionState === 'paused';
-      pauseResumeBtn.disabled = state.busy || (!isRunning && !isPaused);
+      pauseResumeBtn.disabled = state.busy || !active;
       pauseResumeBtn.append(
         iconSvg(isPaused ? 'i-play' : 'i-pause'),
         document.createTextNode(isPaused ? 'Продолжить' : 'Пауза'),
@@ -266,7 +324,7 @@ export function mountControls(container, store) {
       const stopBtn = document.createElement('button');
       stopBtn.type = 'button';
       stopBtn.className = 'button button-secondary button-compact';
-      stopBtn.disabled = state.busy || state.sessionState === 'idle';
+      stopBtn.disabled = state.busy || !active;
       stopBtn.append(iconSvg('i-stop'), document.createTextNode('Стоп'));
       stopBtn.addEventListener('click', () => store.stop());
 
@@ -279,18 +337,10 @@ export function mountControls(container, store) {
 
       playbackGroup.append(modelSelect, speedSelect, pauseResumeBtn, stopBtn, resetBtn);
 
-      if (state.progress && typeof state.progress.current_row === 'number') {
-        const prog = document.createElement('span');
-        prog.className = 'progress-inline';
-        const pct =
-          typeof state.progress.percent === 'number' && Number.isFinite(state.progress.percent)
-            ? ` (${state.progress.percent.toFixed(0)}%)`
-            : '';
-        const totalPart =
-          typeof state.progress.total_rows === 'number' ? ` / ${state.progress.total_rows}` : '';
-        prog.textContent = `Строка ${state.progress.current_row}${totalPart}${pct}`;
-        playbackGroup.append(prog);
-      }
+      progressLabel = document.createElement('span');
+      progressLabel.className = 'progress-inline';
+      updateProgress(state.progress);
+      playbackGroup.append(progressLabel);
 
       subRow.append(startGroup, playbackGroup);
       container.append(subRow);

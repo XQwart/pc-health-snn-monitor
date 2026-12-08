@@ -66,14 +66,17 @@ export function mountTopbar(container, store) {
             : '';
       badges.append(makePill(streamText, streamVariant));
 
+      const lastForecast = state.forecast;
+      const model = lastForecast?.modelName ?? state.activeModel;
       const modelText =
-        state.activeModel === 'knp_snn'
+        model === 'knp_snn'
           ? 'Модель: KNP SNN'
-          : state.activeModel === 'persistence'
-            ? 'Модель: Persistence'
-            : `Модель: ${state.activeModel}`;
+          : model === 'persistence'
+            ? `Модель: Persistence${lastForecast?.isFallback ? ' (резерв)' : ''}`
+            : `Модель: ${model}`;
       badges.append(
-        makePill(modelText, state.activeModel === 'knp_snn' ? 'online' : 'warn'),
+        makePill(modelText, lastForecast?.isFallback ? 'warn' : 'online'),
+        makePill(state.knpConnected ? 'KNP доступен' : 'KNP недоступен', state.knpConnected ? 'online' : 'warn'),
       );
     } else {
       badges.append(makePill('Демо-режим (офлайн)', 'demo'));

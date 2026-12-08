@@ -45,22 +45,8 @@ export function buildApiUrl(path, query) {
 }
 
 export function buildWsUrl(path, query) {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const base = getApiBase();
-
-  let wsOrigin = 'ws://127.0.0.1:8000';
-  if (base) {
-    try {
-      const parsed = new URL(base);
-      const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-      wsOrigin = `${wsProto}//${parsed.host}`;
-    } catch {
-      wsOrigin = 'ws://127.0.0.1:8000';
-    }
-  } else if (typeof window !== 'undefined' && window.location && window.location.host) {
-    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    wsOrigin = `${wsProto}//${window.location.host}`;
-  }
-
-  return appendQuery(`${wsOrigin}${API_PREFIX}${normalizedPath}`, query);
+  const origin = globalThis.location?.origin || 'http://127.0.0.1:8000';
+  const url = new URL(buildApiUrl(path, query), origin);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.href;
 }

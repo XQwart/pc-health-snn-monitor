@@ -84,16 +84,15 @@ export class TelemetryStreamClient {
       return;
     }
 
-    const url = buildWsUrl('/ws/telemetry', {
-      include_history: this.includeHistory,
-      history_limit: this.historyLimit,
-    });
-
     this.callbacks.onStatusChange(this.attempt === 0 ? 'connecting' : 'reconnecting', 'ws');
 
     let opened = false;
     let ws;
     try {
+      const url = buildWsUrl('/ws/telemetry', {
+        include_history: this.includeHistory,
+        history_limit: this.historyLimit,
+      });
       ws = new WebSocket(url);
     } catch {
       this.openSse();
@@ -140,7 +139,10 @@ export class TelemetryStreamClient {
     if (this.closed || typeof EventSource === 'undefined') return;
     this.teardownConnections();
 
-    const url = buildApiUrl('/stream/telemetry');
+    const url = buildApiUrl('/stream/telemetry', {
+      include_history: this.includeHistory,
+      history_limit: this.historyLimit,
+    });
     this.callbacks.onStatusChange(this.attempt === 0 ? 'connecting' : 'reconnecting', 'sse');
 
     const sse = new EventSource(url);
@@ -173,8 +175,9 @@ export class TelemetryStreamClient {
       });
     }
 
-    sse.onerror = () => {
-      if (this.closed) return;
+    sse.onerror = (event) => {
+      // The backend can also send a named SSE "error" carrying a session error.
+      if (this.closed || typeof event.data === 'string') return;
       this.teardownConnections();
       this.scheduleReconnect('sse');
     };
