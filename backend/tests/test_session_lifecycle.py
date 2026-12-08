@@ -29,7 +29,7 @@ def test_replay_lifecycle_parity_and_export(client):
     c.post(API + "/session/resume")
     final = wait_state(c, "completed", timeout=18)
     assert final["progress"]["current_row"] == recording["rows"]
-    assert final["health"]["status"] == "unknown"
+    assert final["health"]["status"] == "calibrating"
     assert final["device"]["device_type"] == "ноутбук"
     report = c.get(API + "/reports/export").json()
     processor = MinuteFeatureProcessor(
@@ -43,7 +43,9 @@ def test_replay_lifecycle_parity_and_export(client):
     for row, minute in zip(report["telemetry_minutes"], expected):
         for field, value in minute.to_dict().items():
             assert row[field] == value
-    assert report["summary"]["assessment_status"] == "unknown"
+    assert report["summary"]["assessment_status"] == "calibrating"
+    assert {e["code"] for e in report["events"]} == {"crit_cpu_throttle", "fc_cpu"}
+    assert all(e["status"] == "resolved" and e["ended_at"] for e in report["events"])
     assert c.patch(API + "/session/speed", json={"speed": 30}).status_code == 409
     c.post(API + "/session/stop")
     assert (

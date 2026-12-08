@@ -23,6 +23,8 @@ class Recording:
     device: dict
     thresholds: dict
     fields: list[str]
+    first_timestamp: str | None = None
+    last_timestamp: str | None = None
 
 
 def inspect(path, file_id, filename):
@@ -123,6 +125,8 @@ def inspect(path, file_id, filename):
         Device(**details).model_dump(),
         thresholds,
         [key for key in uf.FEATURES if key in fields],
+        first["timestamp"],
+        last,
     )
 
 

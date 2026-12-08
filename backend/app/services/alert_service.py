@@ -1,5 +1,7 @@
 from typing import Protocol
 
+from .overheat_detector import OverheatingDetector, default_detector_factory
+
 
 class Detector(Protocol):
     def evaluate(
@@ -15,3 +17,6 @@ def unknown(timestamp):
         "description": "Детектор перегрева не подключён.",
         "updated_at": timestamp,
     }
+
+
+__all__ = ["Detector", "OverheatingDetector", "default_detector_factory", "unknown"]

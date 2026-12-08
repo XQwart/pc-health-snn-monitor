@@ -12,6 +12,7 @@ class CalibrationOut(BaseModel):
     min_pairs_required: int = 5
     t_base_cpu_c: float | None = None
     t_base_gpu_c: float | None = None
+    mean_error_cpu_c: float | None = None
     sigma_cpu_c: float | None = None
     deviation_cpu_c: float | None = None
 

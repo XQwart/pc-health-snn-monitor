@@ -98,7 +98,9 @@ def export(session, file_format, include_telemetry):
                 {
                     **event,
                     "metrics_snapshot": json.dumps(
-                        event.get("metrics_snapshot", {}), ensure_ascii=False
+                        event.get("metrics_snapshot", {}),
+                        ensure_ascii=False,
+                        allow_nan=False,
                     ),
                 }
             )

@@ -9,6 +9,7 @@ from .exceptions.handlers import init_exception_handlers
 from .middlewares.logging_middleware import LogRequestsMiddleware
 from .middlewares.upload_limit import UploadLimitMiddleware
 from .routes import router
+from .services.overheat_detector import default_detector_factory
 
 
 def create_app(
@@ -16,7 +17,7 @@ def create_app(
     uploads=None,
     max_upload_bytes=None,
     probe_factory=Probe,
-    detector_factory=None,
+    detector_factory=default_detector_factory,
     transport=None,
 ):
     config = get_config().model_copy(deep=True)

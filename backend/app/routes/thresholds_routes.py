@@ -32,6 +32,14 @@ async def patch_thresholds(s: SessionManagerDep, body: ThresholdPatch) -> Thresh
                 method="manual",
             ),
         )
+    if "t_base_cpu_c" in body.model_fields_set:
+        s._manual_t_base_cpu = body.t_base_cpu_c is not None
+    if "t_base_gpu_c" in body.model_fields_set:
+        s._manual_t_base_gpu = body.t_base_gpu_c is not None
+    if "deviation_cpu_c" in body.model_fields_set:
+        s._manual_deviation_cpu = body.deviation_cpu_c is not None
     s.thresholds = values
+    if not s._manual_deviation_cpu:
+        s.sync_calibration_thresholds()
     s.stream.publish("status", s.snapshot())
-    return values
+    return s.thresholds
