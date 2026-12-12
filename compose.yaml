@@ -1,4 +1,24 @@
 services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      - knp-inference
+    environment:
+      KNP_BASE_URL: http://knp-inference:8001
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - ./backend/data/recordings:/app/backend/data/recordings:ro
+      - uploads:/app/backend/data/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
   knp-inference:
     build:
       context: .
@@ -28,3 +48,6 @@ services:
       timeout: 3s
       start_period: 5s
       retries: 3
+
+volumes:
+  uploads:
