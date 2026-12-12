@@ -1,0 +1,14 @@
+**
+!backend/app/**
+!backend/requirements.txt
+!data/demo/**
+!frontend/**
+!packages/telemetry_importer/**
+!packages/realtime_features/**
+!tools/recording/linux_telemetry_inventory_v0.7.0/**
+!unified_format/**
+**/__pycache__/
+**/*.egg-info/
+**/.pytest_cache/
+**/.venv/
+**/.env
