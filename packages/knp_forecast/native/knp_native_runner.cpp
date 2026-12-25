@@ -177,6 +177,7 @@ struct Config
     bool memory_do_not_save = false;
     bool memory_leak_rev = true;
     bool memory_saturate = true;
+    int memory_negative_activation_threshold = 32767;
     int head_threshold = 1;
     int head_leak = 0;
     bool head_do_not_save = true;
@@ -215,6 +216,8 @@ Config parse_config(const std::string &path)
     c.memory_do_not_save = cfg_int(cfg, "memory_do_not_save", 0) != 0;
     c.memory_leak_rev = cfg_int(cfg, "memory_leak_rev", 1) != 0;
     c.memory_saturate = cfg_int(cfg, "memory_saturate", 1) != 0;
+    c.memory_negative_activation_threshold =
+        cfg_int(cfg, "memory_negative_activation_threshold", 32767);
     c.head_threshold = cfg_int(cfg, "head_threshold", 1);
     c.head_leak = cfg_int(cfg, "head_leak", 0);
     c.head_do_not_save = cfg_int(cfg, "head_do_not_save", 1) != 0;
@@ -368,7 +371,8 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     mem_default.activation_threshold_ = 1;
     mem_default.potential_leak_ = 0;
     mem_default.potential_reset_value_ = 0;
-    mem_default.negative_activation_threshold_ = 32767;
+    mem_default.negative_activation_threshold_ = static_cast<uint16_t>(
+        std::clamp(cfg.memory_negative_activation_threshold, 1, 32767));
     mem_default.is_diff_ = false;
     mem_default.is_reset_ = true;
     mem_default.leak_rev_ = cfg.memory_leak_rev;

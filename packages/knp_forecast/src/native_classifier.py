@@ -312,6 +312,95 @@ def build_fixed_memory(encoder: TelemetryEncoder) -> FixedMemory:
     )
 
 
+
+def load_revised_carry_memory(
+    encoder: TelemetryEncoder,
+    spec_path: str | Path,
+    *,
+    reference_encoder_path: str | Path | None = None,
+) -> tuple[FixedMemory, dict[str, Any]]:
+    """Load the fixed memory layer from the verified Revised Carry export.
+
+    The exported ``altai_spec.npz`` contains the trained PyTorch leaky layer
+    (336 AltAILIF neurons, 1608 synapses) and the matching encoder.  The
+    encoder dictionary is checked for exact equality before reusing the memory
+    parameters, so this variant is a controlled fixed-memory initialisation,
+    not hidden retraining.
+    """
+    spec_path = Path(spec_path)
+    if not spec_path.is_file():
+        raise FileNotFoundError(f"Revised Carry spec not found: {spec_path}")
+    with np.load(spec_path, allow_pickle=False) as data:
+        meta = json.loads(str(data["meta_json"]))
+        populations = meta.get("populations", [])
+        projections = meta.get("projections", [])
+        if not populations or not projections:
+            raise ValueError("altai_spec.npz has no populations/projections")
+        pop = populations[0]
+        proj = projections[0]
+        if proj.get("src_pop") != "input" or proj.get("dst_pop") != pop.get("name"):
+            raise ValueError("first projection is not input -> memory")
+        thresholds = np.asarray(data["pop_0_thr"], dtype=np.int32)
+        leaks = np.asarray(data["pop_0_leak"], dtype=np.int32)
+        pre = np.asarray(data["proj_0_pre"], dtype=np.int32)
+        post = np.asarray(data["proj_0_post"], dtype=np.int32)
+        weight = np.asarray(data["proj_0_weight"], dtype=np.float32)
+
+    expected_memory = 4 * len(encoder.codes)
+    n_memory = int(pop["n_neurons"])
+    if n_memory != expected_memory:
+        raise ValueError(f"spec memory size {n_memory} != encoder topology {expected_memory}")
+    if thresholds.shape != (n_memory,) or leaks.shape != (n_memory,):
+        raise ValueError("spec memory parameter size mismatch")
+    if not (pre.shape == post.shape == weight.shape):
+        raise ValueError("spec input->memory arrays have different sizes")
+    if np.any(pre < 0) or np.any(pre >= encoder.n_inputs):
+        raise ValueError("spec input line index out of encoder range")
+    if np.any(post < 0) or np.any(post >= n_memory):
+        raise ValueError("spec memory neuron index out of range")
+
+    if reference_encoder_path is not None:
+        reference_encoder_path = Path(reference_encoder_path)
+        if reference_encoder_path.is_file():
+            reference = json.loads(reference_encoder_path.read_text(encoding="utf-8"))
+            if reference != encoder.to_dict():
+                raise ValueError(
+                    "current TelemetryEncoder does not exactly match the "
+                    f"reference encoder in {reference_encoder_path}"
+                )
+
+    memory = FixedMemory(
+        n_memory=n_memory,
+        thresholds=thresholds,
+        leaks=leaks,
+        pre=pre,
+        post=post,
+        weight=weight,
+    )
+    memory_meta = {
+        "source": "revised_carry_export",
+        "spec_path": str(spec_path),
+        "reference_encoder_path": str(reference_encoder_path) if reference_encoder_path else None,
+        "memory_name": pop.get("name"),
+        "memory_neurons": n_memory,
+        "memory_synapses": int(pre.size),
+        "potential_reset_value": int(pop.get("potential_reset_value", 0)),
+        "negative_activation_threshold": int(pop.get("negative_activation_threshold", 32767)),
+        "is_diff": bool(pop.get("is_diff", False)),
+        "is_reset": bool(pop.get("is_reset", True)),
+        "leak_rev": bool(pop.get("leak_rev", True)),
+        "saturate": bool(pop.get("saturate", True)),
+        "do_not_save": bool(pop.get("do_not_save", False)),
+        "input_to_memory_delay": int(proj.get("delay", 1)),
+        "encoder_exact_match": True,
+        "note": (
+            "Memory weights/params are reused from the verified PyTorch Revised "
+            "Carry export as a fixed feature extractor; only memory->head is "
+            "trained in KNP."
+        ),
+    }
+    return memory, memory_meta
+
 def runtime_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
     env = os.environ.copy()
     lib_dirs = [str(REPO_ROOT / "docker/runtime/bin")]

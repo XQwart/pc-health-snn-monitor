@@ -24,6 +24,7 @@ from native_classifier import (
     DEFAULT_BACKEND,
     KNP_VERSION,
     DEFAULT_NATIVE_RUNNER,
+    REPO_ROOT,
     FixedMemory,
     STAGE1_THRESHOLD_C,
     TargetDefinition,
@@ -33,6 +34,7 @@ from native_classifier import (
     count_changed_synapses,
     default_cpu_temperature_metrics,
     encode_segment,
+    load_revised_carry_memory,
     ordinal_metrics,
     predict_bits_from_potential,
     print_metrics_summary,
@@ -273,6 +275,17 @@ def _make_args() -> argparse.Namespace:
     parser.add_argument("--w-max", type=float, default=1.0)
     parser.add_argument("--fit-fraction", type=float, default=0.6)
     parser.add_argument("--val-fraction", type=float, default=0.2)
+    parser.add_argument(
+        "--memory-source",
+        choices=("deterministic", "revised_carry"),
+        default="deterministic",
+        help="fixed memory initialisation: deterministic v1 or verified Revised Carry export",
+    )
+    parser.add_argument(
+        "--memory-spec",
+        default="runs/pure_altai_84_v2_revised_carry/altai_spec.npz",
+        help="altai_spec.npz for --memory-source revised_carry",
+    )
     return parser.parse_args()
 
 
@@ -332,7 +345,24 @@ def main() -> int:
         field_radius=base_encoder.field_radius,
         delta_tolerance=base_encoder.delta_tolerance,
     )
-    memory = build_fixed_memory(encoder)
+    if args.memory_source == "deterministic":
+        memory = build_fixed_memory(encoder)
+        memory_meta = {
+            "source": "deterministic_v1",
+            "memory_neurons": int(memory.n_memory),
+            "memory_synapses": int(memory.pre.size),
+            "negative_activation_threshold": 32767,
+            "note": "4 deterministic AltAILIF memory neurons per metric on own delta lines",
+        }
+    else:
+        spec_path = Path(args.memory_spec)
+        if not spec_path.is_absolute():
+            spec_path = (REPO_ROOT / spec_path).resolve()
+        memory, memory_meta = load_revised_carry_memory(
+            encoder,
+            spec_path,
+            reference_encoder_path=spec_path.parent / "encoder.json",
+        )
     n_outputs = 1 if args.stage == 1 else 4
     memory_spec = _memory_reference_spec(encoder, memory)
 
@@ -387,6 +417,7 @@ def main() -> int:
         }
     )
     _json_write(root / "target_definition.json", target_definition)
+    _json_write(root / "memory_source.json", memory_meta)
     class_counts_payload = {
         "fit": class_counts(segments["fit"]["classes"]),
         "cal": class_counts(segments["cal"]["classes"]),
@@ -413,6 +444,9 @@ def main() -> int:
         "teacher_excitatory_weight": args.teacher_force_weight,
         "head_threshold": 1,
         "head_leak": 0,
+        "memory_negative_activation_threshold": int(
+            memory_meta.get("negative_activation_threshold", 32767)
+        ),
         "d_h": 0.0,
         "w_min": args.w_min,
         "w_max": args.w_max,
@@ -858,7 +892,9 @@ def main() -> int:
             "n_neurons": memory.n_memory,
             "n_synapses": int(memory.pre.size),
             "fixed": True,
-            "topology": "4 deterministic AltAILIF neurons per metric on own delta lines",
+            "source": memory_meta["source"],
+            "topology": memory_meta["note"],
+            "spec": memory_meta,
         },
         "stdp": {
             "plastic_projection": "memory -> class_head SynapticResourceSTDPDeltaSynapse",
@@ -911,6 +947,7 @@ def main() -> int:
             "reset_check": "reset_check.json",
             "hardware_audit": "hardware_audit.json",
             "stage3_memory_assessment": "stage3_memory_assessment.json",
+            "memory_source": "memory_source.json",
         },
     }
     _json_write(root / "run.json", run_metadata)

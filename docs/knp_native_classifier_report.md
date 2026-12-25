@@ -161,6 +161,40 @@ Class F1 на test: `[0.925, 0.092, 0.167, 0.171, 0.089]`; на val:
 `[0.918, 0.250, 0.250, 0.318, 0.213]`.
 Некорректных ordinal-кодов на `cal/val/test` не обнаружено.
 
+
+## Дополнительный вариант памяти: готовый leaky-слой из Revised Carry export
+
+Дополнительно проверен вариант, где вместо собственной детерминированной
+памяти используется **готовый 336-нейронный leaky-слой из проверенного экспорта
+`runs/pure_altai_84_v2_revised_carry/altai_spec.npz`**:
+
+- 336 AltAILIF-нейронов, 1608 фиксированных синапсов `input -> leaky`;
+- пороги/утечки из экспорта, `negative_activation_threshold=1415`,
+  `leak_rev=true`, `do_not_save=false`;
+- encoder проверен на точное совпадение с `encoder.json` экспорта;
+- по-прежнему обучается только `memory -> class_head` внутри KNP CPU.
+
+Запуск:
+
+```bash
+.venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
+  --stage 2 --output runs/knp_native_classifier_stage2_revised_memory \
+  --epochs 5 --memory-source revised_carry
+```
+
+| Вариант stage 2 | cal macro-F1 | val macro-F1 | test macro-F1 | test class acc | test invalid |
+|---|---:|---:|---:|---:|---:|
+| Детерминированная память v1 | 0.3897 | **0.3099** | 0.2887 | 0.8506 | 0.0000 |
+| Память из Revised Carry export | 0.3769 | 0.2261 | **0.2924** | **0.8784** | 0.0007 |
+
+Оба варианта дают качество выше нулевого baseline; готовый leaky-слой немного
+лучше на `test`, но слабее на `cal/val`, поэтому основным оставлен
+детерминированный вариант, а вариант с Revised Carry сохранён как
+воспроизводимая альтернатива (`memory_source.json` в прогоне). Для stage 1
+вариант с Revised Carry также проверен
+(`runs/knp_native_classifier_stage1_revised_memory`) и оказался хуже
+детерминированной памяти: test F1 0.2261 против 0.3537.
+
 ## Этап 3 — перенос обучения на память
 
 Оценка сохранена в `stage3_memory_assessment.json` каждого запуска.

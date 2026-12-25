@@ -73,6 +73,11 @@ packages/knp_forecast/native/build.sh
 # Этап 2: четыре ordinal-бита 0.5/1.5/3/6 C
 .venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
   --stage 2 --output runs/knp_native_classifier_stage2 --epochs 5
+
+# Альтернативная фиксированная память из Revised Carry export
+.venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
+  --stage 2 --output runs/knp_native_classifier_stage2_revised_memory \
+  --epochs 5 --memory-source revised_carry
 ```
 
 Каждый прогон сохраняет `run.json`, `target_definition.json`, `encoder.json`,

@@ -17,6 +17,7 @@ from native_classifier import (
     default_cpu_temperature_metrics,
     make_target,
     predict_bits_from_potential,
+    load_revised_carry_memory,
     run_stage0_probe,
     select_thresholds,
 )
@@ -119,6 +120,42 @@ class NativeClassifierTest(unittest.TestCase):
             )["f1"],
             1.0,
         )
+
+    def test_revised_carry_memory_loader_and_encoder_guard(self):
+        metric = MetricCode("temp", (10.0, 20.0), (0.2, 0.5))
+        encoder = TelemetryEncoder([metric])
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            spec_path = tmp_path / "altai_spec.npz"
+            meta = {
+                "populations": [
+                    {
+                        "name": "leaky",
+                        "n_neurons": 4,
+                        "negative_activation_threshold": 1415,
+                        "do_not_save": False,
+                    }
+                ],
+                "projections": [{"name": "input_to_leaky", "src_pop": "input", "dst_pop": "leaky", "delay": 1}],
+            }
+            np.savez(
+                spec_path,
+                meta_json=np.array(json.dumps(meta)),
+                pop_0_thr=np.array([10, 20, 30, 40], dtype=np.int32),
+                pop_0_leak=np.array([-1, -2, -3, -4], dtype=np.int32),
+                proj_0_pre=np.array([2, 3, 4, 5], dtype=np.int32),
+                proj_0_post=np.array([0, 1, 2, 3], dtype=np.int32),
+                proj_0_weight=np.array([1, -2, 3, -4], dtype=np.float32),
+            )
+            memory, meta_out = load_revised_carry_memory(encoder, spec_path)
+            self.assertEqual(memory.n_memory, 4)
+            self.assertEqual(memory.weight.tolist(), [1.0, -2.0, 3.0, -4.0])
+            self.assertEqual(meta_out["source"], "revised_carry_export")
+            self.assertEqual(meta_out["negative_activation_threshold"], 1415)
+            ref_encoder = tmp_path / "encoder.json"
+            ref_encoder.write_text(json.dumps({"wrong": "encoder"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_revised_carry_memory(encoder, spec_path, reference_encoder_path=ref_encoder)
 
     @unittest.skipUnless(
         DEFAULT_BACKEND.is_file() and DEFAULT_NATIVE_RUNNER.is_file(),
