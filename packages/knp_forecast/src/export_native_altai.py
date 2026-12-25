@@ -352,6 +352,7 @@ def main() -> int:
     if run.get("selected_epoch") is None:
         raise ValueError("run.json has no selected_epoch")
 
+
     final = np.load(run_dir / "knp_final_weights.npz", allow_pickle=False)
     weights = np.asarray(final["weights"], dtype=np.float64)
     if weights.ndim != 2:
@@ -448,7 +449,22 @@ def main() -> int:
             }
 
         audit = ah.audit_altai_network(spec)
-        checks, passed = _audit_checks(spec, audit, potential_stats_for_audit["test"])
+        checks, _ = _audit_checks(spec, audit, potential_stats_for_audit["test"])
+        checks["potentials_within_int16"] = all(
+            bool(stats.get("within_16bit_potential", False))
+            for stats in potential_stats_for_audit.values()
+        )
+        hardware_passed = all(checks.values())
+        numpy_parity = all(
+            split_results[split]["metrics"]["exported_knp_vs_numpy_mismatches"] == 0
+            for split in ("fit", "cal", "val", "test")
+        )
+        readout_parity = all(
+            split_results[split]["metrics"]["exported_knp_vs_quantized_readout_mismatches"] == 0
+            for split in ("fit", "cal", "val", "test")
+        )
+        passed = hardware_passed and numpy_parity and readout_parity
+        audit["hardware_audit_passed"] = bool(hardware_passed)
         audit["checks"] = checks
         audit["passed"] = bool(passed)
         audit["status"] = "altai_hardware_ready" if passed else "altai_export_audit_failed"
@@ -519,11 +535,14 @@ def main() -> int:
                 split_results[s]["metrics"]["exported_knp_vs_quantized_readout_mismatches"] == 0
                 for s in ("fit", "cal", "val", "test")
             ),
-            "hardware_audit_passed": bool(passed),
+            "hardware_audit_passed": bool(hardware_passed),
+            "export_passed": bool(passed),
+            "status": "verified" if passed else "failed",
             "physical_altai_validation": "not_performed",
         }
         _json_write(run_dir / "quantized_verification.json", quantized_verification)
 
+        verification_path = run_dir / "verification.json"
         if passed:
             run["altai_export"] = {
                 "spec": "altai_spec.npz",
@@ -539,7 +558,6 @@ def main() -> int:
                 run["hardware_audit"]["quantized_export_status"] = "altai_hardware_ready"
                 run["hardware_audit"]["altai_spec_exported"] = True
             _json_write(run_dir / "run.json", run)
-            verification_path = run_dir / "verification.json"
             if verification_path.is_file():
                 verification = json.loads(verification_path.read_text(encoding="utf-8"))
                 verification["altai_spec_exported"] = True
@@ -564,6 +582,27 @@ def main() -> int:
                     "performed": False,
                     "status": "not_performed",
                     "reason": "No physical AltAI-2 processor or AltAI emulator backend in workspace.",
+                }
+                _json_write(verification_path, verification)
+        else:
+            (run_dir / "altai_spec.npz").unlink(missing_ok=True)
+            run.pop("altai_export", None)
+            if isinstance(run.get("hardware_audit"), dict):
+                run["hardware_audit"]["quantized_export_passed"] = False
+                run["hardware_audit"]["altai_spec_exported"] = False
+                run["hardware_audit"]["quantized_export_status"] = "failed"
+            _json_write(run_dir / "run.json", run)
+            if verification_path.is_file():
+                verification = json.loads(verification_path.read_text(encoding="utf-8"))
+                verification["altai_spec_exported"] = False
+                verification["hardware_audit_quantized_passed"] = bool(hardware_passed)
+                verification["exported_graph_equivalence"] = "not verified: export checks failed"
+                verification["exported_graph_verification"] = {
+                    split: {
+                        "knp_vs_numpy_spec": split_results[split]["metrics"]["exported_knp_vs_numpy_mismatches"],
+                        "knp_vs_quantized_readout": split_results[split]["metrics"]["exported_knp_vs_quantized_readout_mismatches"],
+                    }
+                    for split in ("fit", "cal", "val", "test")
                 }
                 _json_write(verification_path, verification)
 

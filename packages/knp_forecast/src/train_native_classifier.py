@@ -297,8 +297,8 @@ def hardware_audit(
         "head_potential_max": potential_stats.get("head_max_potential_before_threshold"),
         "checks": checks,
         "passed": passed,
-        "status": "altai_hardware_ready" if passed else "cpu_prototype_not_altai_ready",
-        "altai_spec_exported": bool(passed),
+        "status": "static_checks_passed" if passed else "cpu_prototype_not_altai_ready",
+        "altai_spec_exported": False,
         "reasons": reasons,
         "notes": (
             "KNP 2.0 CPU resource STDP updates float weights and does not quantize "
@@ -332,6 +332,7 @@ def _model_metrics_for_split(
     skip_weights: np.ndarray | None = None,
     hidden: Any | None = None,
     hidden_spec: ah.AltAINetworkSpec | None = None,
+    hidden_weights: np.ndarray | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], float]:
     spikes_path = workdir / f"{split_name}_final.u8"
     t0 = time.perf_counter()
@@ -364,8 +365,18 @@ def _model_metrics_for_split(
     if hidden is not None and hidden_spec is not None:
         numpy_hidden_spikes, potential_stats = ah.simulate_altai_network(hidden_spec, input_spikes)
         hidden_mismatches = int(np.count_nonzero(pre_spikes.astype(bool) != numpy_hidden_spikes))
+    elif hidden is not None and hidden_weights is not None:
+        hidden_potentials = mem_spikes.astype(np.float32) @ hidden_weights.astype(np.float32)
+        hidden_potentials += hidden.leaks.astype(np.float32)
+        numpy_hidden_spikes = hidden_potentials >= hidden.thresholds
+        hidden_mismatches = int(np.count_nonzero(pre_spikes.astype(bool) != numpy_hidden_spikes))
+        potential_stats = mem_stats
     else:
         potential_stats = mem_stats
+    if hidden is not None and hidden_mismatches is None:
+        raise RuntimeError(f"Hidden reference was not evaluated for {split_name}")
+    if readout_mismatches or memory_mismatches or (hidden_mismatches is not None and hidden_mismatches):
+        raise RuntimeError(f"KNP reference mismatch in {split_name}: readout={readout_mismatches}, memory={memory_mismatches}, hidden={hidden_mismatches}")
     potential_stats = dict(potential_stats)
     head_min = float(head_potentials.min()) if head_potentials.size else 0.0
     head_max = float(head_potentials.max()) if head_potentials.size else 0.0
@@ -713,6 +724,7 @@ def main() -> int:
         hidden_meta["teacher_force_weight"] = float(args.teacher_force_weight)
         hidden_meta["initial_weight_on_selected_synapses"] = float(args.hidden_initial_weight)
         _json_write(root / "hidden_source.json", hidden_meta)
+    output_delay = 3 if hidden is not None else 2
     if args.skip_fanin > 0:
         skip_meta = select_direct_skip_inputs(
             segments["fit"]["input_spikes"], transformed["fit"][0], args.skip_fanin
@@ -727,15 +739,15 @@ def main() -> int:
             "fanin_per_output": int(skip_meta["fanin"]),
             "selection": skip_meta["selection"],
             "fit_only": True,
-            "delay_ticks": 2,
+            "delay_ticks": output_delay,
             "synapses": int(len(skip_pre)),
-            "head_total_fanin_memory_plus_skip": int(memory.n_memory + skip_meta["fanin"]),
+            "head_total_fanin_memory_plus_skip": int(plastic_pre_count + skip_meta["fanin"]),
             "pre": skip_pre.tolist(),
             "post": skip_post.tolist(),
             "note": (
                 "Direct input -> class_head plastic lines selected by absolute "
                 "Pearson correlation on fit only, respecting AltAI fan-in <= 512 "
-                "together with memory synapses."
+                "together with pre-head synapses."
             ),
         }
     else:
@@ -770,9 +782,10 @@ def main() -> int:
         "w_max": args.w_max,
         "dopamine_plasticity_period": 10,
         "dopamine_plasticity_time": 10,
-        "output_delay_ticks": 3 if hidden is not None else 2,
-        "teacher_dopamine_delay": 3 if hidden is not None else 2,
-        "teacher_excitatory_delay": 3 if hidden is not None else 2,
+        "output_delay_ticks": output_delay,
+        "skip_delay": output_delay,
+        "teacher_dopamine_delay": output_delay,
+        "teacher_excitatory_delay": output_delay,
         "hidden_delay": 1,
         "hidden_trainable": 1 if (hidden is not None and args.hidden_trainable) else 0,
         "hidden_teacher_dopamine_delay": 2,
@@ -841,9 +854,9 @@ def main() -> int:
             ),
             "teacher_length_ticks": 1,
             "teacher_active_only_in_training": True,
-            "dopamine_delay_ticks": 2,
+            "dopamine_delay_ticks": output_delay,
             "dopamine_weight_per_output": teacher_dopa_w.tolist(),
-            "excitatory_force_delay_ticks": 2,
+            "excitatory_force_delay_ticks": output_delay,
             "excitatory_force_weight": float(args.teacher_force_weight),
             "excitatory_projection_type": "SynapticResourceSTDPDeltaSynapse with fixed narrow w_min/w_max band (non-forcing current)",
             "excitatory_force_applied_to_all_bits_during_training": bool(
@@ -1136,6 +1149,7 @@ def main() -> int:
             skip_weights=selected_skip_weights,
             hidden=hidden,
             hidden_spec=(hidden_spec if not (hidden is not None and args.hidden_trainable) else None),
+            hidden_weights=(selected_hidden_weights if args.hidden_trainable else None),
         )
         final_metrics[name] = metrics
         potential_stats_for_audit[name] = stats
@@ -1291,9 +1305,7 @@ def main() -> int:
             {
                 "knp_hidden_vs_numpy_altailif_reference": {
                     name: {
-                        "mismatched_spikes": final_metrics[name].get(
-                            "knp_hidden_vs_numpy_mismatches", 0
-                        ),
+                        "mismatched_spikes": final_metrics[name]["knp_hidden_vs_numpy_mismatches"],
                         "samples": final_metrics[name]["n_samples"],
                     }
                     for name in ("cal", "val", "test")
@@ -1304,7 +1316,7 @@ def main() -> int:
         ),
         "latency": {
             "ticks_per_forecast": 1,
-            "output_latency_ticks": 2,
+            "output_latency_ticks": helper_config["output_delay_ticks"],
             "eval_seconds": evals_seconds,
             "us_per_sample": {
                 name: 1e6 * evals_seconds[name] / max(len(transformed[name][0]), 1)
@@ -1316,12 +1328,9 @@ def main() -> int:
         "hardware_audit_passed": audit["passed"],
         "altai_spec_exported": audit["altai_spec_exported"],
         "exported_graph_equivalence": (
-            "not emitted because hardware audit failed; the NumPy reference readout "
-            "graph on KNP memory spikes"
-            + (" and direct input->head path" if len(skip_pre) else "")
-            + " matched KNP CPU with zero bit mismatches"
-            if not audit["altai_spec_exported"]
-            else "exported AltAI spec verified"
+            "No AltAI spec was emitted by training. CPU KNP and NumPy memory and "
+            + ("hidden references and " if hidden is not None else "")
+            + "head readout agree on the evaluated splits."
         ),
         "physical_altai_validation": {
             "performed": False,
