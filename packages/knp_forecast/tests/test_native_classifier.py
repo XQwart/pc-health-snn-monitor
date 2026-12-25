@@ -111,6 +111,13 @@ class NativeClassifierTest(unittest.TestCase):
         pred = predict_bits_from_potential(potentials, thresholds)
         self.assertEqual(pred.shape, bits.shape)
         self.assertEqual(compute_metrics(pred[:, :1], bits[:, :1], bits[:, 0])["accuracy"], 1.0)
+        penalized = select_thresholds(
+            potentials, bits, n_outputs=2, invalid_code_penalty=2.0
+        )
+        self.assertEqual(penalized.shape, (2,))
+        self.assertTrue(np.all(penalized >= 1))
+        with self.assertRaises(ValueError):
+            select_thresholds(potentials, bits, invalid_code_penalty=-1.0)
         binary_threshold = select_thresholds(potentials[:, :1], bits[:, :1])
         self.assertEqual(binary_threshold.shape, (1,))
         self.assertEqual(

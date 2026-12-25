@@ -820,19 +820,30 @@ def _macro_f1_from_bits(pred_bits: np.ndarray, target_bits: np.ndarray) -> float
     return float(np.mean(f1s))
 
 
+def _invalid_code_share_from_bits(pred_bits: np.ndarray) -> float:
+    if pred_bits.ndim != 2 or pred_bits.shape[1] != 4:
+        return 0.0
+    valid = np.all(pred_bits[:, :-1] >= pred_bits[:, 1:], axis=1)
+    return float(np.mean(~valid))
+
+
 def select_thresholds(
     potentials: np.ndarray,
     target_bits: np.ndarray,
     *,
     n_outputs: int | None = None,
+    invalid_code_penalty: float = 1.0,
 ) -> np.ndarray:
     """Choose integer head activation thresholds on calibration potentials.
 
     KNP AltAILIF activation thresholds are integer ``uint16`` values.  For
-    four-bit ordinal output we maximize calibration macro-F1 by deterministic
-    coordinate ascent from per-bit F1 optima.  For stage 1 we maximize F1 of
-    the single binary bit.
+    four-bit ordinal output we maximize calibration macro-F1 minus an explicit
+    penalty on invalid non-monotone ordinal codes by deterministic coordinate
+    ascent from per-bit F1 optima.  For stage 1 we maximize F1 of the single
+    binary bit.
     """
+    if invalid_code_penalty < 0:
+        raise ValueError("invalid_code_penalty must be >= 0")
     potentials = np.asarray(potentials, dtype=np.float64)
     target_bits = np.asarray(target_bits, dtype=np.int64)
     if n_outputs is None:
@@ -860,7 +871,9 @@ def select_thresholds(
     if n_outputs == 4:
         def score(ths: np.ndarray) -> float:
             pred = predict_bits_from_potential(potentials, ths)
-            return _macro_f1_from_bits(pred, target_bits)
+            macro = _macro_f1_from_bits(pred, target_bits)
+            invalid = _invalid_code_share_from_bits(pred)
+            return macro - invalid_code_penalty * invalid
 
         current = score(thresholds)
         for _ in range(4):

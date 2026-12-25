@@ -325,6 +325,12 @@ def _make_args() -> argparse.Namespace:
         default=0,
         help="number of fit-selected direct input -> head plastic lines per output (0 disables)",
     )
+    parser.add_argument(
+        "--invalid-code-penalty",
+        type=float,
+        default=1.0,
+        help="penalty on invalid non-monotone ordinal codes in calibration threshold selection",
+    )
     return parser.parse_args()
 
 
@@ -404,6 +410,8 @@ def main() -> int:
         )
     if args.skip_fanin < 0:
         raise ValueError("--skip-fanin must be >= 0")
+    if args.invalid_code_penalty < 0:
+        raise ValueError("--invalid-code-penalty must be >= 0")
     max_skip_fanin = ah.ALTAI_INPUTS_PER_CORE - int(memory.n_memory)
     if args.skip_fanin > max_skip_fanin:
         raise ValueError(
@@ -674,7 +682,10 @@ def main() -> int:
             @ skip_epoch.astype(np.float64)
         )
         thresholds_epoch = select_thresholds(
-            cal_potentials, cal_bits, n_outputs=n_outputs
+            cal_potentials,
+            cal_bits,
+            n_outputs=n_outputs,
+            invalid_code_penalty=args.invalid_code_penalty,
         )
         threshold_history[f"epoch_{epoch:02d}"] = thresholds_epoch.copy()
         cal_pred = predict_bits_from_potential(cal_potentials, thresholds_epoch)
@@ -1069,6 +1080,13 @@ def main() -> int:
             "mechanism": "DOPAMINE reward lines + non-forcing excitatory teacher current",
         },
         "direct_skip": skip_selection_meta,
+        "threshold_selection": {
+            "selected_on": "cal",
+            "integer_thresholds": True,
+            "objective": "cal macro-F1 minus invalid_code_penalty * invalid_code_share",
+            "invalid_code_penalty": float(args.invalid_code_penalty),
+            "note": "applies to four-bit ordinal output; stage 1 uses binary F1",
+        },
         "epochs": args.epochs,
         "selected_epoch": selected_epoch,
         "selected_thresholds": selected_thresholds.tolist(),

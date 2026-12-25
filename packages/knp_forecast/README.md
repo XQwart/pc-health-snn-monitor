@@ -80,9 +80,10 @@ packages/knp_forecast/native/build.sh
   --epochs 5 --memory-source revised_carry
 
 # Прямая пластичная ветка input -> class_head (176 линий на выход, fan-in 512)
+# По умолчанию при выборе порогов действует штраф за invalid ordinal-коды.
 .venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
   --stage 2 --output runs/knp_native_classifier_stage2_direct_skip \
-  --epochs 5 --skip-fanin 176
+  --epochs 5 --skip-fanin 176 --invalid-code-penalty 1.0
 ```
 
 Каждый прогон сохраняет `run.json`, `target_definition.json`, `encoder.json`,
