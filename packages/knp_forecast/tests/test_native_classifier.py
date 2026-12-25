@@ -19,6 +19,7 @@ from native_classifier import (
     predict_bits_from_potential,
     load_revised_carry_memory,
     run_stage0_probe,
+    select_direct_skip_inputs,
     select_thresholds,
 )
 from telemetry_encoder import MetricCode, TelemetryEncoder
@@ -120,6 +121,33 @@ class NativeClassifierTest(unittest.TestCase):
             )["f1"],
             1.0,
         )
+
+    def test_direct_skip_selection_respects_fanin_and_uses_fit_only(self):
+        rng = np.random.default_rng(0)
+        x = rng.integers(0, 2, size=(200, 12), dtype=np.uint8)
+        bits = np.column_stack(
+            [
+                x[:, 3],
+                x[:, 5],
+                (x[:, 3] & x[:, 7]),
+                (x[:, 3] | x[:, 8]),
+            ]
+        ).astype(np.uint8)
+        selected = select_direct_skip_inputs(x, bits, fanin=3)
+        self.assertEqual(selected["fanin"], 3)
+        self.assertEqual(selected["pre"].shape, (12,))
+        self.assertEqual(selected["post"].shape, (12,))
+        self.assertEqual(selected["selection"], "fit_only_abs_pearson_correlation_top_k")
+        for j in range(4):
+            rows = selected["pre"][selected["post"] == j]
+            self.assertEqual(rows.size, 3)
+            self.assertEqual(len(np.unique(rows)), 3)
+            self.assertTrue(np.all((rows >= 0) & (rows < 12)))
+        self.assertIn(3, selected["pre"][selected["post"] == 0].tolist())
+        self.assertIn(5, selected["pre"][selected["post"] == 1].tolist())
+        disabled = select_direct_skip_inputs(x, bits, fanin=0)
+        self.assertEqual(len(disabled["pre"]), 0)
+        self.assertEqual(disabled["selection"], "disabled")
 
     def test_revised_carry_memory_loader_and_encoder_guard(self):
         metric = MetricCode("temp", (10.0, 20.0), (0.2, 0.5))

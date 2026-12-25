@@ -493,6 +493,62 @@ def run_stage0_probe(
     return report
 
 
+
+def select_direct_skip_inputs(
+    input_spikes: np.ndarray,
+    target_bits: np.ndarray,
+    fanin: int,
+) -> dict[str, Any]:
+    """Select fit-only direct input lines for the optional input -> head path.
+
+    The selection uses absolute Pearson correlation on fit between each binary
+    input line and each teacher bit.  Each output head neuron receives at most
+    ``fanin`` direct plastic synapses; together with the 336 memory synapses
+    this keeps the head fan-in within the AltAI-2 limit of 512.
+    """
+    x = np.asarray(input_spikes, dtype=np.float64)
+    y = np.asarray(target_bits, dtype=np.float64)
+    if x.ndim != 2 or y.ndim != 2 or len(x) != len(y):
+        raise ValueError("input_spikes and target_bits must be aligned 2-D arrays")
+    if fanin <= 0:
+        return {
+            "pre": np.zeros(0, dtype=np.int32),
+            "post": np.zeros(0, dtype=np.int32),
+            "linear": np.zeros(0, dtype=np.int32),
+            "fanin": 0,
+            "selection": "disabled",
+        }
+    fanin = min(int(fanin), x.shape[1])
+    x_mean = x.mean(axis=0)
+    x_std = x.std(axis=0)
+    line_ids = np.arange(x.shape[1], dtype=np.int64)
+    pre: list[int] = []
+    post: list[int] = []
+    linear: list[int] = []
+    for j in range(y.shape[1]):
+        yj = y[:, j]
+        y_std = float(yj.std())
+        if y_std == 0.0:
+            score = np.zeros(x.shape[1], dtype=np.float64)
+        else:
+            covariance = ((x - x_mean) * (yj - yj.mean())[:, None]).mean(axis=0)
+            denom = np.where(x_std > 0.0, x_std * y_std, np.inf)
+            score = np.abs(covariance / denom)
+            score[~np.isfinite(score)] = 0.0
+        # Stable deterministic tie-break by input line index.
+        order = np.lexsort((line_ids, -score))
+        chosen = order[:fanin]
+        pre.extend(int(v) for v in chosen)
+        post.extend([j] * len(chosen))
+        linear.extend(range(j * x.shape[1], (j + 1) * x.shape[1]))
+    return {
+        "pre": np.asarray(pre, dtype=np.int32),
+        "post": np.asarray(post, dtype=np.int32),
+        "linear": np.asarray(linear, dtype=np.int32),
+        "fanin": fanin,
+        "selection": "fit_only_abs_pearson_correlation_top_k",
+    }
+
 def write_workdir(
     directory: str | Path,
     *,
@@ -505,6 +561,9 @@ def write_workdir(
     head_d_h: np.ndarray | None = None,
     teacher_dopa_w: np.ndarray | None = None,
     head_thresholds: np.ndarray | None = None,
+    skip_pre: np.ndarray | None = None,
+    skip_post: np.ndarray | None = None,
+    skip_w: np.ndarray | None = None,
 ) -> Path:
     """Write the sparse network description consumed by the C++ helper."""
     directory = Path(directory)
@@ -532,6 +591,12 @@ def write_workdir(
         (directory / "head_threshold.i32").write_bytes(
             np.asarray(head_thresholds, dtype=np.int32).tobytes()
         )
+    if skip_pre is not None and skip_post is not None and len(skip_pre):
+        (directory / "skip_pre.i32").write_bytes(np.asarray(skip_pre, dtype=np.int32).tobytes())
+        (directory / "skip_post.i32").write_bytes(np.asarray(skip_post, dtype=np.int32).tobytes())
+        if skip_w is None:
+            raise ValueError("skip_pre/skip_post provided without skip_w")
+        (directory / "skip_w_init.f32").write_bytes(np.asarray(skip_w, dtype=np.float32).tobytes())
     full_config = {
         "backend_path": str(Path(backend_path)),
         "n_inputs": encoder.n_inputs,
@@ -542,6 +607,7 @@ def write_workdir(
         "input_to_memory_delay": 1,
         "teacher_dopamine_delay": 2,
         "teacher_excitatory_delay": 2,
+        "skip_delay": 2,
         "memory_do_not_save": 0,
         "memory_leak_rev": 1,
         "memory_saturate": 1,

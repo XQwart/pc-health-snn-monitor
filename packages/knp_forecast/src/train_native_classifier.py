@@ -43,6 +43,7 @@ from native_classifier import (
     resolve_native_runner,
     run_helper,
     runtime_env,
+    select_direct_skip_inputs,
     select_thresholds,
     weight_statistics,
     write_events,
@@ -110,20 +111,44 @@ def hardware_audit(
     thresholds: np.ndarray,
     encoder: TelemetryEncoder,
     potential_stats: dict[str, Any],
+    skip_pre: np.ndarray | None = None,
+    skip_post: np.ndarray | None = None,
+    skip_weights: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Audit native float STDP weights against AltAI-2 constraints."""
     weights = np.asarray(weights, dtype=np.float64)
     n_outputs = weights.shape[1]
+    skip_pre = np.asarray(skip_pre if skip_pre is not None else [], dtype=np.int64)
+    skip_post = np.asarray(skip_post if skip_post is not None else [], dtype=np.int64)
+    skip_dense = (
+        np.asarray(skip_weights, dtype=np.float64)
+        if skip_weights is not None
+        else np.zeros((encoder.n_inputs, n_outputs), dtype=np.float64)
+    )
+    if skip_dense.shape != (encoder.n_inputs, n_outputs):
+        raise ValueError("skip weights shape mismatch in hardware audit")
     memory_in_fanin = np.bincount(memory.post, minlength=memory.n_memory)
-    head_mags = [np.unique(np.round(np.abs(weights[:, j]), 8)) for j in range(n_outputs)]
+    skip_selected = [
+        skip_dense[skip_pre[skip_post == j], j] if np.any(skip_post == j) else np.zeros(0)
+        for j in range(n_outputs)
+    ]
+    skip_per_output = [int(row.size) for row in skip_selected]
+    head_mags = [
+        np.unique(np.round(np.abs(np.concatenate([weights[:, j], skip_selected[j]])), 8))
+        for j in range(n_outputs)
+    ]
     unique_counts = [int(v.size) for v in head_mags]
     memory_unique = np.zeros(memory.n_memory, dtype=np.int32)
     for neuron in range(memory.n_memory):
         edges = np.flatnonzero(memory.post == neuron)
         memory_unique[neuron] = np.unique(np.abs(memory.weight[edges])).size
-    zero_weight_synapses = int(np.count_nonzero(weights == 0.0))
-    weights_are_integer = bool(np.all(weights == np.round(weights)))
-    max_abs = float(np.abs(weights).max()) if weights.size else 0.0
+    all_plastic = np.concatenate(
+        [weights.reshape(-1)] + [row.reshape(-1) for row in skip_selected if row.size]
+    ) if any(row.size for row in skip_selected) else weights.reshape(-1)
+    zero_weight_synapses = int(np.count_nonzero(all_plastic == 0.0))
+    weights_are_integer = bool(np.all(all_plastic == np.round(all_plastic)))
+    max_abs = float(np.abs(all_plastic).max()) if all_plastic.size else 0.0
+    head_max_fanin = int(memory.n_memory + (max(skip_per_output) if skip_per_output else 0))
     checks = {
         "neuron_model_supported": True,
         "weights_integer": weights_are_integer,
@@ -134,7 +159,7 @@ def hardware_audit(
         <= ah.ALTAI_MAX_UNIQUE_WEIGHTS_PER_NEURON,
         "no_exact_zero_weights": zero_weight_synapses == 0,
         "memory_fan_in_within_512": int(memory_in_fanin.max()) <= ah.ALTAI_INPUTS_PER_CORE,
-        "head_fan_in_within_512": int(memory.n_memory) <= ah.ALTAI_INPUTS_PER_CORE,
+        "head_fan_in_within_512": head_max_fanin <= ah.ALTAI_INPUTS_PER_CORE,
         "potential_leak_in_bias_range": bool(
             np.all(memory.leaks >= ah.ALTAI_BIAS_MIN)
             and np.all(memory.leaks <= ah.ALTAI_BIAS_MAX)
@@ -162,7 +187,7 @@ def hardware_audit(
         "neuron_model": "AltAILIF + SynapticResourceSTDPAltAILIF",
         "total_neurons": int(memory.n_memory + n_outputs),
         "total_synapses": int(
-            memory.pre.size + n_outputs * memory.n_memory
+            memory.pre.size + n_outputs * memory.n_memory + skip_pre.size
         ),
         "memory_neurons": int(memory.n_memory),
         "head_neurons": int(n_outputs),
@@ -171,7 +196,9 @@ def hardware_audit(
         "head_unique_abs_weights_per_neuron": unique_counts,
         "memory_unique_abs_weights_max": int(memory_unique.max()),
         "memory_max_fan_in": int(memory_in_fanin.max()),
-        "head_max_fan_in": int(memory.n_memory),
+        "head_max_fan_in": head_max_fanin,
+        "direct_skip_synapses": int(skip_pre.size),
+        "direct_skip_fanin_per_output": skip_per_output,
         "exact_zero_head_synapses": zero_weight_synapses,
         "potential_stats": potential_stats,
         "head_potential_min": potential_stats.get("head_min_potential_before_threshold"),
@@ -210,6 +237,7 @@ def _model_metrics_for_split(
     classes: np.ndarray,
     memory_spec: ah.AltAINetworkSpec,
     input_spikes: np.ndarray,
+    skip_weights: np.ndarray | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], float]:
     spikes_path = workdir / f"{split_name}_final.u8"
     t0 = time.perf_counter()
@@ -220,8 +248,13 @@ def _model_metrics_for_split(
     spikes = read_output_spikes(spikes_path, len(bits), weights.shape[1])
     mem_path = Path(str(spikes_path) + ".mem.u8")
     mem_spikes = _read_mem_spikes(mem_path, len(bits), memory_spec.population("memory").n_neurons)
-    # KNP CPU readout vs exact NumPy reference on the same KNP memory spikes.
+    # KNP CPU readout vs exact NumPy reference on the same KNP memory spikes
+    # plus the optional direct input -> head plastic projection.
     head_potentials = mem_spikes.astype(np.float64) @ weights.astype(np.float64)
+    if skip_weights is not None:
+        head_potentials = head_potentials + (
+            np.asarray(input_spikes, dtype=np.float64) @ np.asarray(skip_weights, dtype=np.float64)
+        )
     ref_from_knp_mem = predict_bits_from_potential(head_potentials, thresholds)
     readout_mismatches = int(np.count_nonzero(spikes != ref_from_knp_mem))
     # KNP memory spikes vs NumPy AltAILIF reference simulation.
@@ -285,6 +318,12 @@ def _make_args() -> argparse.Namespace:
         "--memory-spec",
         default="runs/pure_altai_84_v2_revised_carry/altai_spec.npz",
         help="altai_spec.npz for --memory-source revised_carry",
+    )
+    parser.add_argument(
+        "--skip-fanin",
+        type=int,
+        default=0,
+        help="number of fit-selected direct input -> head plastic lines per output (0 disables)",
     )
     return parser.parse_args()
 
@@ -363,6 +402,14 @@ def main() -> int:
             spec_path,
             reference_encoder_path=spec_path.parent / "encoder.json",
         )
+    if args.skip_fanin < 0:
+        raise ValueError("--skip-fanin must be >= 0")
+    max_skip_fanin = ah.ALTAI_INPUTS_PER_CORE - int(memory.n_memory)
+    if args.skip_fanin > max_skip_fanin:
+        raise ValueError(
+            f"--skip-fanin {args.skip_fanin} exceeds hardware fan-in budget {max_skip_fanin} "
+            f"after {memory.n_memory} memory synapses per head neuron"
+        )
     n_outputs = 1 if args.stage == 1 else 4
     memory_spec = _memory_reference_spec(encoder, memory)
 
@@ -436,6 +483,45 @@ def main() -> int:
         (memory.n_memory, n_outputs), args.initial_weight, dtype=np.float32
     )
     fit_bits = transformed["fit"][0].astype(np.float64)
+    if args.skip_fanin > 0:
+        skip_meta = select_direct_skip_inputs(
+            segments["fit"]["input_spikes"], transformed["fit"][0], args.skip_fanin
+        )
+        skip_pre = skip_meta["pre"]
+        skip_post = skip_meta["post"]
+        skip_init_weights = np.zeros(
+            (encoder.n_inputs, n_outputs), dtype=np.float32
+        )
+        skip_selection_meta = {
+            "enabled": True,
+            "fanin_per_output": int(skip_meta["fanin"]),
+            "selection": skip_meta["selection"],
+            "fit_only": True,
+            "delay_ticks": 2,
+            "synapses": int(len(skip_pre)),
+            "head_total_fanin_memory_plus_skip": int(memory.n_memory + skip_meta["fanin"]),
+            "pre": skip_pre.tolist(),
+            "post": skip_post.tolist(),
+            "note": (
+                "Direct input -> class_head plastic lines selected by absolute "
+                "Pearson correlation on fit only, respecting AltAI fan-in <= 512 "
+                "together with memory synapses."
+            ),
+        }
+    else:
+        skip_pre = np.zeros(0, dtype=np.int32)
+        skip_post = np.zeros(0, dtype=np.int32)
+        skip_init_weights = np.zeros((encoder.n_inputs, n_outputs), dtype=np.float32)
+        skip_selection_meta = {
+            "enabled": False,
+            "fanin_per_output": 0,
+            "synapses": 0,
+            "note": "direct input -> head skip path disabled (v1 architecture)",
+        }
+    _json_write(root / "direct_skip.json", skip_selection_meta)
+    skip_selected_mask = np.zeros((encoder.n_inputs, n_outputs), dtype=bool)
+    if len(skip_pre):
+        skip_selected_mask[skip_pre, skip_post] = True
     p_bits = np.maximum(fit_bits.mean(axis=0), 1e-9)
     teacher_dopa_w = np.full(n_outputs, args.dopamine_weight, dtype=np.float32)
     head_d_h = (-p_bits * teacher_dopa_w).astype(np.float32)
@@ -465,6 +551,9 @@ def main() -> int:
         config=helper_config,
         head_d_h=head_d_h,
         teacher_dopa_w=teacher_dopa_w,
+        skip_pre=skip_pre,
+        skip_post=skip_post,
+        skip_w=skip_init_weights,
     )
     # Save static arrays outside temp format for the required artifact list.
     np.savez_compressed(
@@ -476,6 +565,9 @@ def main() -> int:
         teacher_dopamine_weight=teacher_dopa_w,
         memory_thresholds=memory.thresholds,
         memory_leaks=memory.leaks,
+        skip_pre=skip_pre,
+        skip_post=skip_post,
+        skip_weights=skip_init_weights,
     )
     _json_write(
         root / "teacher_config.json",
@@ -508,15 +600,21 @@ def main() -> int:
 
     weights_path_in = workdir / "current_weights.f32"
     weights_path_in.write_bytes(initial_weights.tobytes())
+    Path(str(weights_path_in) + ".skip.f32").write_bytes(skip_init_weights.tobytes())
 
-    weight_history: dict[str, np.ndarray] = {"initial": initial_weights.copy()}
+    weight_history: dict[str, np.ndarray] = {
+        "initial": initial_weights.copy(),
+        "skip_initial": skip_init_weights.copy(),
+    }
     threshold_history: dict[str, np.ndarray] = {}
     epoch_records: list[dict[str, Any]] = []
     log_lines: list[str] = []
     previous_weights = initial_weights.copy()
+    previous_skip_weights = skip_init_weights.copy()
     selected_epoch = 0
     selected_score = -1.0
     selected_weights = initial_weights.copy()
+    selected_skip_weights = skip_init_weights.copy()
     selected_thresholds = np.ones(n_outputs, dtype=np.int32)
     selected_train_metrics: dict[str, Any] = {}
     total_start = time.perf_counter()
@@ -540,8 +638,19 @@ def main() -> int:
         weights_epoch = np.fromfile(weights_out, dtype=np.float32).reshape(
             memory.n_memory, n_outputs
         )
+        skip_epoch = np.fromfile(
+            str(weights_out) + ".skip.f32", dtype=np.float32
+        ).reshape(encoder.n_inputs, n_outputs)
         weight_history[f"epoch_{epoch:02d}"] = weights_epoch.copy()
-        changed_this_epoch = count_changed_synapses(previous_weights, weights_epoch)
+        weight_history[f"skip_epoch_{epoch:02d}"] = skip_epoch.copy()
+        changed_memory = count_changed_synapses(previous_weights, weights_epoch)
+        changed_skip = int(
+            np.count_nonzero(
+                skip_selected_mask
+                & (np.abs(skip_epoch - previous_skip_weights) > 1e-7)
+            )
+        )
+        changed_this_epoch = changed_memory + changed_skip
 
         cal_spikes_path = workdir / f"cal_epoch_{epoch:02d}.u8"
         run_helper(
@@ -560,6 +669,10 @@ def main() -> int:
         )
         cal_bits, cal_classes, _ = transformed["cal"]
         cal_potentials = cal_mem.astype(np.float64) @ weights_epoch.astype(np.float64)
+        cal_potentials = cal_potentials + (
+            segments["cal"]["input_spikes"].astype(np.float64)
+            @ skip_epoch.astype(np.float64)
+        )
         thresholds_epoch = select_thresholds(
             cal_potentials, cal_bits, n_outputs=n_outputs
         )
@@ -587,6 +700,8 @@ def main() -> int:
             "cal_metrics": cal_metrics,
             "train_metrics": train_metrics,
             "changed_synapses_this_epoch": changed_this_epoch,
+            "changed_memory_synapses_this_epoch": changed_memory,
+            "changed_skip_synapses_this_epoch": changed_skip,
             "weight_stats_before": weight_statistics(previous_weights),
             "weight_stats_after": weight_statistics(weights_epoch),
             "epoch_seconds": epoch_elapsed,
@@ -603,10 +718,13 @@ def main() -> int:
             selected_score = score
             selected_epoch = epoch
             selected_weights = weights_epoch.copy()
+            selected_skip_weights = skip_epoch.copy()
             selected_thresholds = thresholds_epoch.copy()
             selected_train_metrics = train_metrics
         previous_weights = weights_epoch.copy()
+        previous_skip_weights = skip_epoch.copy()
         weights_path_in.write_bytes(weights_epoch.tobytes())
+        Path(str(weights_path_in) + ".skip.f32").write_bytes(skip_epoch.tobytes())
 
     weight_history["thresholds_initial"] = np.ones(n_outputs, dtype=np.int32)
     for key, value in threshold_history.items():
@@ -623,6 +741,9 @@ def main() -> int:
         post=memory.post,
         memory_thresholds=memory.thresholds,
         memory_leaks=memory.leaks,
+        skip_pre=skip_pre,
+        skip_post=skip_post,
+        skip_weights=selected_skip_weights,
     )
     (root / "knp_training_log.jsonl").write_text(
         "\n".join(log_lines) + "\n", encoding="utf-8"
@@ -632,6 +753,9 @@ def main() -> int:
     (workdir / "head_threshold.i32").write_bytes(selected_thresholds.astype(np.int32).tobytes())
     final_weights_path = workdir / "final_selected_weights.f32"
     final_weights_path.write_bytes(selected_weights.astype(np.float32).tobytes())
+    Path(str(final_weights_path) + ".skip.f32").write_bytes(
+        selected_skip_weights.astype(np.float32).tobytes()
+    )
 
     final_metrics: dict[str, dict[str, Any]] = {}
     potential_stats_for_audit: dict[str, Any] = {}
@@ -650,6 +774,7 @@ def main() -> int:
             classes,
             memory_spec,
             segments[name]["input_spikes"],
+            skip_weights=selected_skip_weights,
         )
         final_metrics[name] = metrics
         potential_stats_for_audit[name] = stats
@@ -676,8 +801,23 @@ def main() -> int:
             "weight_changes": {
                 "total_changed_synapses_from_initial": count_changed_synapses(
                     initial_weights, selected_weights
+                )
+                + int(
+                    np.count_nonzero(
+                        skip_selected_mask
+                        & (np.abs(selected_skip_weights - skip_init_weights) > 1e-7)
+                    )
                 ),
-                "total_synapses": int(selected_weights.size),
+                "changed_memory_synapses": count_changed_synapses(
+                    initial_weights, selected_weights
+                ),
+                "changed_skip_synapses": int(
+                    np.count_nonzero(
+                        skip_selected_mask
+                        & (np.abs(selected_skip_weights - skip_init_weights) > 1e-7)
+                    )
+                ),
+                "total_synapses": int(selected_weights.size + len(skip_pre)),
                 "weight_stats_initial": weight_statistics(initial_weights),
                 "weight_stats_final": weight_statistics(selected_weights),
             },
@@ -755,6 +895,9 @@ def main() -> int:
         selected_thresholds,
         encoder,
         potential_stats_for_audit["test"],
+        skip_pre=skip_pre,
+        skip_post=skip_post,
+        skip_weights=selected_skip_weights,
     )
     _json_write(root / "hardware_audit.json", audit)
 
@@ -792,7 +935,9 @@ def main() -> int:
         "altai_spec_exported": audit["altai_spec_exported"],
         "exported_graph_equivalence": (
             "not emitted because hardware audit failed; the NumPy reference readout "
-            "graph on KNP memory spikes matched KNP CPU with zero bit mismatches"
+            "graph on KNP memory spikes"
+            + (" and direct input->head path" if len(skip_pre) else "")
+            + " matched KNP CPU with zero bit mismatches"
             if not audit["altai_spec_exported"]
             else "exported AltAI spec verified"
         ),
@@ -897,7 +1042,14 @@ def main() -> int:
             "spec": memory_meta,
         },
         "stdp": {
-            "plastic_projection": "memory -> class_head SynapticResourceSTDPDeltaSynapse",
+            "plastic_projection": (
+                "memory -> class_head SynapticResourceSTDPDeltaSynapse"
+                + (
+                    " + direct input -> class_head SynapticResourceSTDPDeltaSynapse"
+                    if len(skip_pre)
+                    else ""
+                )
+            ),
             "w_min": args.w_min,
             "w_max": args.w_max,
             "dopamine_plasticity_period": 10,
@@ -916,12 +1068,26 @@ def main() -> int:
             "disabled_during_eval": True,
             "mechanism": "DOPAMINE reward lines + non-forcing excitatory teacher current",
         },
+        "direct_skip": skip_selection_meta,
         "epochs": args.epochs,
         "selected_epoch": selected_epoch,
         "selected_thresholds": selected_thresholds.tolist(),
         "selected_cal_score": selected_score,
-        "changed_synapses": count_changed_synapses(initial_weights, selected_weights),
-        "total_plastic_synapses": int(initial_weights.size),
+        "changed_synapses": count_changed_synapses(initial_weights, selected_weights)
+        + int(
+            np.count_nonzero(
+                skip_selected_mask
+                & (np.abs(selected_skip_weights - skip_init_weights) > 1e-7)
+            )
+        ),
+        "changed_memory_synapses": count_changed_synapses(initial_weights, selected_weights),
+        "changed_skip_synapses": int(
+            np.count_nonzero(
+                skip_selected_mask
+                & (np.abs(selected_skip_weights - skip_init_weights) > 1e-7)
+            )
+        ),
+        "total_plastic_synapses": int(initial_weights.size + len(skip_pre)),
         "reset_rules": {
             "encoder_reset": "at start of each chronological segment",
             "memory_state": "carry within a continuous segment; reset at segment/device boundaries",
@@ -948,6 +1114,7 @@ def main() -> int:
             "hardware_audit": "hardware_audit.json",
             "stage3_memory_assessment": "stage3_memory_assessment.json",
             "memory_source": "memory_source.json",
+            "direct_skip": "direct_skip.json",
         },
     }
     _json_write(root / "run.json", run_metadata)

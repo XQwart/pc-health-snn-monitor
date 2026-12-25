@@ -196,6 +196,7 @@ struct Config
     double synaptic_resource_threshold = kInfResourceThreshold;
     int resource_drain_coefficient = 0;
     int output_delay_ticks = 2;
+    int skip_delay = 2;
     bool write_memory_spikes = false;
 };
 
@@ -237,6 +238,8 @@ Config parse_config(const std::string &path)
     c.resource_drain_coefficient = cfg_int(cfg, "resource_drain_coefficient", 0);
     c.output_delay_ticks = cfg_int(cfg, "output_delay_ticks", c.input_delay + c.plastic_delay);
     c.write_memory_spikes = cfg_int(cfg, "write_memory_spikes", 0) != 0;
+    c.skip_delay = cfg_int(cfg, "skip_delay", 2);
+    if (c.skip_delay < 1) throw std::runtime_error("skip_delay must be >= 1");
     if (c.n_inputs <= 0 || c.n_memory <= 0 || c.n_outputs <= 0)
         throw std::runtime_error("n_inputs, n_memory and n_outputs must be positive");
     if (c.input_delay < 1 || c.plastic_delay < 1 || c.teacher_dopamine_delay < 1 ||
@@ -258,6 +261,9 @@ struct Workdir
     std::vector<float> head_d_h;         // optional per-output override
     std::vector<float> teacher_dopa_w;   // optional per-output override
     std::vector<int32_t> head_threshold; // optional per-output override
+    std::vector<int> skip_pre;           // optional direct input -> head plastic edges
+    std::vector<int> skip_post;
+    std::vector<float> skip_w_init;      // dense n_inputs x n_outputs
 };
 
 Workdir load_workdir(const std::string &dir)
@@ -307,6 +313,31 @@ Workdir load_workdir(const std::string &dir)
         throw std::runtime_error("teacher_dopa_w.f32 size mismatch");
     if (!wd.head_threshold.empty() && static_cast<int>(wd.head_threshold.size()) != cfg.n_outputs)
         throw std::runtime_error("head_threshold.i32 size mismatch");
+    if (std::ifstream(dir + "/skip_pre.i32").good() && std::ifstream(dir + "/skip_post.i32").good())
+    {
+        const auto pre32 = read_binary<int32_t>(dir + "/skip_pre.i32");
+        const auto post32 = read_binary<int32_t>(dir + "/skip_post.i32");
+        if (pre32.size() != post32.size()) throw std::runtime_error("skip_pre/skip_post size mismatch");
+        wd.skip_pre.resize(pre32.size());
+        wd.skip_post.resize(post32.size());
+        for (size_t i = 0; i < pre32.size(); ++i)
+        {
+            if (pre32[i] < 0 || pre32[i] >= cfg.n_inputs || post32[i] < 0 || post32[i] >= cfg.n_outputs)
+                throw std::runtime_error("skip edge index out of range");
+            wd.skip_pre[i] = pre32[i];
+            wd.skip_post[i] = post32[i];
+        }
+        if (std::ifstream(dir + "/skip_w_init.f32").good())
+        {
+            wd.skip_w_init = read_binary<float>(dir + "/skip_w_init.f32");
+            if (static_cast<int>(wd.skip_w_init.size()) != cfg.n_inputs * cfg.n_outputs)
+                throw std::runtime_error("skip_w_init.f32 size mismatch");
+        }
+        else
+        {
+            wd.skip_w_init.assign(static_cast<size_t>(cfg.n_inputs) * cfg.n_outputs, 0.0F);
+        }
+    }
     return wd;
 }
 
@@ -325,28 +356,46 @@ struct PassResult
     std::vector<uint8_t> spikes;          // n_samples * n_outputs
     std::vector<uint8_t> memory_spikes;   // n_samples * n_memory
     std::vector<float> weights;           // n_memory * n_outputs
+    std::vector<float> skip_weights;      // n_inputs * n_outputs (zero for absent edges)
 };
 
-std::vector<float> extract_weights(const core::Backend &backend, const core::UID &plastic_uid,
-                                   int n_memory, int n_outputs)
+std::vector<float> extract_dense_weights(const core::Backend &backend, const core::UID &projection_uid,
+                                         int n_pre, int n_outputs)
 {
-    std::vector<float> weights(static_cast<size_t>(n_memory) * n_outputs, 0.0F);
+    std::vector<float> weights(static_cast<size_t>(n_pre) * n_outputs, 0.0F);
     const auto net = framework::synchronization::get_network_copy(backend);
-    const auto &projection = net.get_projection<PlasticSynapse>(plastic_uid);
+    const auto &projection = net.get_projection<PlasticSynapse>(projection_uid);
     for (size_t i = 0; i < projection.size(); ++i)
     {
         const auto &synapse = projection[i];
         const auto &data = std::get<core::synapse_data>(synapse);
         const int pre = static_cast<int>(std::get<core::source_neuron_id>(synapse));
         const int post = static_cast<int>(std::get<core::target_neuron_id>(synapse));
-        if (pre < 0 || pre >= n_memory || post < 0 || post >= n_outputs)
+        if (pre < 0 || pre >= n_pre || post < 0 || post >= n_outputs)
             throw std::runtime_error("plastic projection index out of range");
         weights[static_cast<size_t>(pre) * n_outputs + post] = data.weight_;
     }
     return weights;
 }
 
+std::vector<float> read_skip_weights_for(const std::string &weights_path, const Workdir &wd)
+{
+    const size_t expected = static_cast<size_t>(wd.cfg.n_inputs) * wd.cfg.n_outputs;
+    const std::string companion = weights_path + ".skip.f32";
+    if (std::ifstream(companion).good())
+    {
+        auto weights = read_binary<float>(companion);
+        if (weights.size() != expected)
+            throw std::runtime_error("skip weights file size mismatch: " + companion);
+        return weights;
+    }
+    if (wd.skip_pre.empty()) return std::vector<float>(expected, 0.0F);
+    if (!wd.skip_w_init.empty()) return wd.skip_w_init;
+    throw std::runtime_error("skip projection configured but skip weights are missing: " + companion);
+}
+
 PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
+                        const std::vector<float> &skip_weights_in,
                         const std::vector<std::vector<int>> &inputs,
                         const std::vector<std::vector<uint8_t>> &teacher,
                         bool teacher_enabled, bool learning_enabled)
@@ -364,7 +413,8 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
         if (static_cast<int>(row.size()) != cfg.n_outputs)
             throw std::runtime_error("teacher bit count mismatch");
 
-    const core::UID mem_uid, head_uid, i2m_uid, plastic_uid, teacher_dop_uid, teacher_exc_uid;
+    const core::UID mem_uid, head_uid, i2m_uid, plastic_uid, skip_uid;
+    const core::UID teacher_dop_uid, teacher_exc_uid;
     const core::UID input_ch_uid, output_ch_uid;
 
     MemParams mem_default;
@@ -476,6 +526,29 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     if (learning_enabled) plastic.unlock_weights();
     else plastic.lock_weights();
 
+    const bool has_skip = !wd.skip_pre.empty();
+    if (has_skip && skip_weights_in.size() != static_cast<size_t>(cfg.n_inputs) * cfg.n_outputs)
+        throw std::runtime_error("skip weight matrix size mismatch");
+    PlasticParams skip_params = plastic_params;
+    skip_params.delay_ = static_cast<uint32_t>(cfg.skip_delay);
+    core::Projection<PlasticSynapse> skip_plastic(
+        skip_uid, core::UID(false), head_uid,
+        [&](size_t idx) -> std::optional<core::Projection<PlasticSynapse>::Synapse>
+        {
+            if (idx >= wd.skip_pre.size()) return std::nullopt;
+            PlasticParams p = skip_params;
+            const int pre = wd.skip_pre[idx];
+            const int post = wd.skip_post[idx];
+            p.weight_ = skip_weights_in[static_cast<size_t>(pre) * cfg.n_outputs + post];
+            p.rule_.synaptic_resource_ =
+                resource_from_weight(p.weight_, static_cast<float>(cfg.w_min), static_cast<float>(cfg.w_max));
+            return std::make_tuple(p, pre, post);
+        },
+        has_skip ? wd.skip_pre.size() : 0);
+    if (!has_skip) skip_plastic.lock_weights();
+    else if (learning_enabled) skip_plastic.unlock_weights();
+    else skip_plastic.lock_weights();
+
     DeltaParams teacher_dop_params;
     teacher_dop_params.output_type_ = synapse_traits::OutputType::DOPAMINE;
     teacher_dop_params.weight_ = static_cast<float>(cfg.teacher_dopamine_weight);
@@ -532,11 +605,13 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     net.add_population(std::move(head));
     net.add_projection(std::move(i2m));
     net.add_projection(std::move(plastic));
+    if (has_skip) net.add_projection(std::move(skip_plastic));
     net.add_projection(std::move(teacher_dop));
     net.add_projection(std::move(teacher_exc));
 
     framework::Model model(std::move(net));
     model.add_input_channel(input_ch_uid, i2m_uid);
+    if (has_skip) model.add_input_channel(input_ch_uid, skip_uid);
     model.add_input_channel(input_ch_uid, teacher_dop_uid);
     if (cfg.teacher_excitatory_weight != 0.0)
         model.add_input_channel(input_ch_uid, teacher_exc_uid);
@@ -603,7 +678,10 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
             result.spikes[static_cast<size_t>(sample) * cfg.n_outputs + neuron] = 1;
         }
     }
-    result.weights = extract_weights(*backend, plastic_uid, cfg.n_memory, cfg.n_outputs);
+    result.weights = extract_dense_weights(*backend, plastic_uid, cfg.n_memory, cfg.n_outputs);
+    result.skip_weights.assign(static_cast<size_t>(cfg.n_inputs) * cfg.n_outputs, 0.0F);
+    if (has_skip)
+        result.skip_weights = extract_dense_weights(*backend, skip_uid, cfg.n_inputs, cfg.n_outputs);
     return result;
 }
 
@@ -704,14 +782,14 @@ int run_probe(const std::string &report_path, const std::string &backend_path)
         backend_error = e.what();
     }
 
-    const auto trained = run_sequence(wd, initial_weights, inputs, teacher_on, true, true);
-    const auto unrewarded = run_sequence(wd, initial_weights, inputs, teacher_off, false, true);
-    const auto frozen = run_sequence(wd, trained.weights, inputs, teacher_on, true, false);
+    const auto trained = run_sequence(wd, initial_weights, {}, inputs, teacher_on, true, true);
+    const auto unrewarded = run_sequence(wd, initial_weights, {}, inputs, teacher_off, false, true);
+    const auto frozen = run_sequence(wd, trained.weights, {}, inputs, teacher_on, true, false);
 
     const std::string weights_path = report_path + ".weights.bin";
     write_binary(weights_path, trained.weights);
     const auto loaded_weights = read_weights(weights_path, 2, 2);
-    const auto reloaded = run_sequence(wd, loaded_weights, inputs, teacher_off, false, false);
+    const auto reloaded = run_sequence(wd, loaded_weights, {}, inputs, teacher_off, false, false);
 
     auto max_abs_diff = [](const std::vector<float> &a, const std::vector<float> &b)
     {
@@ -803,12 +881,15 @@ int main(int argc, char **argv)
             if (argc < 7) throw std::runtime_error("train-epoch needs workdir, weights_in, events, weights_out, spikes_out");
             const Workdir wd = load_workdir(argv[2]);
             const auto weights = read_weights(argv[3], wd.cfg.n_memory, wd.cfg.n_outputs);
+            const auto skip_weights = read_skip_weights_for(argv[3], wd);
             const auto events = read_events(argv[4], wd.cfg.n_outputs);
             const bool teacher_enabled = argc > 7 ? std::stoi(argv[7]) != 0 : true;
             const bool learning_enabled = argc > 8 ? std::stoi(argv[8]) != 0 : true;
             const auto result = run_sequence(
-                wd, weights, events.input_spikes, events.teacher_bits, teacher_enabled, learning_enabled);
+                wd, weights, skip_weights, events.input_spikes, events.teacher_bits, teacher_enabled,
+                learning_enabled);
             write_binary(argv[5], result.weights);
+            write_binary(std::string(argv[5]) + ".skip.f32", result.skip_weights);
             write_spikes(argv[6], result.spikes);
             if (wd.cfg.write_memory_spikes) write_spikes(std::string(argv[6]) + ".mem.u8", result.memory_spikes);
             return 0;
@@ -818,6 +899,7 @@ int main(int argc, char **argv)
             if (argc < 6) throw std::runtime_error("eval needs workdir, weights_in, events, spikes_out");
             const Workdir wd = load_workdir(argv[2]);
             const auto weights = read_weights(argv[3], wd.cfg.n_memory, wd.cfg.n_outputs);
+            const auto skip_weights = read_skip_weights_for(argv[3], wd);
             const auto events = read_events(argv[4], wd.cfg.n_outputs);
             const auto empty_teacher = std::vector<std::vector<uint8_t>>(events.input_spikes.size(),
                                                                          std::vector<uint8_t>(wd.cfg.n_outputs, 0));
@@ -834,7 +916,8 @@ int main(int argc, char **argv)
                     joined_inputs.insert(joined_inputs.end(), events.input_spikes.begin(), events.input_spikes.end());
                     std::vector<std::vector<uint8_t>> joined_teacher = empty_prefix_teacher;
                     joined_teacher.insert(joined_teacher.end(), empty_teacher.begin(), empty_teacher.end());
-                    const auto result = run_sequence(wd, weights, joined_inputs, joined_teacher, false, false);
+                    const auto result = run_sequence(
+                        wd, weights, skip_weights, joined_inputs, joined_teacher, false, false);
                     const size_t offset = prefix.input_spikes.size() * wd.cfg.n_outputs;
                     std::vector<uint8_t> target(result.spikes.begin() + offset, result.spikes.end());
                     std::vector<uint8_t> prefix_spikes(result.spikes.begin(), result.spikes.begin() + offset);
@@ -844,9 +927,9 @@ int main(int argc, char **argv)
                 else
                 {
                     const auto prefix_result =
-                        run_sequence(wd, weights, prefix.input_spikes, empty_prefix_teacher, false, false);
+                        run_sequence(wd, weights, skip_weights, prefix.input_spikes, empty_prefix_teacher, false, false);
                     const auto target_result =
-                        run_sequence(wd, weights, events.input_spikes, empty_teacher, false, false);
+                        run_sequence(wd, weights, skip_weights, events.input_spikes, empty_teacher, false, false);
                     write_spikes(argv[7], prefix_result.spikes);
                     write_spikes(argv[5], target_result.spikes);
                     if (wd.cfg.write_memory_spikes)
@@ -858,7 +941,8 @@ int main(int argc, char **argv)
             }
             else
             {
-                const auto result = run_sequence(wd, weights, events.input_spikes, empty_teacher, false, false);
+                const auto result = run_sequence(
+                    wd, weights, skip_weights, events.input_spikes, empty_teacher, false, false);
                 write_spikes(argv[5], result.spikes);
                 if (wd.cfg.write_memory_spikes)
                     write_spikes(std::string(argv[5]) + ".mem.u8", result.memory_spikes);
