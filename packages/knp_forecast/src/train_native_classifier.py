@@ -175,6 +175,7 @@ def hardware_audit(
     skip_post: np.ndarray | None = None,
     skip_weights: np.ndarray | None = None,
     hidden: Any | None = None,
+    hidden_weights_matrix: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Audit native float STDP weights against AltAI-2 constraints."""
     weights = np.asarray(weights, dtype=np.float64)
@@ -212,11 +213,15 @@ def hardware_audit(
     head_max_fanin = int(weights.shape[0] + (max(skip_per_output) if skip_per_output else 0))
     hidden_pre = np.asarray(hidden.pre if hidden is not None else [], dtype=np.int64)
     hidden_post = np.asarray(hidden.post if hidden is not None else [], dtype=np.int64)
-    hidden_weight = (
-        np.asarray(hidden.weight, dtype=np.float64)
-        if hidden is not None
-        else np.zeros(0, dtype=np.float64)
-    )
+    if hidden_weights_matrix is not None and hidden is not None:
+        hidden_matrix = np.asarray(hidden_weights_matrix, dtype=np.float64)
+        hidden_weight = hidden_matrix[hidden_pre, hidden_post]
+    else:
+        hidden_weight = (
+            np.asarray(hidden.weight, dtype=np.float64)
+            if hidden is not None
+            else np.zeros(0, dtype=np.float64)
+        )
     hidden_unique = 0
     hidden_fanin = 0
     if hidden is not None and hidden.n_hidden > 0:
@@ -438,6 +443,29 @@ def _make_args() -> argparse.Namespace:
     parser.add_argument("--hidden-threshold", type=int, default=2)
     parser.add_argument("--hidden-seed", type=int, default=0)
     parser.add_argument(
+        "--hidden-trainable",
+        action="store_true",
+        help="make memory -> hidden plastic resource-STDP and train it in a staged KNP phase",
+    )
+    parser.add_argument(
+        "--hidden-epochs",
+        type=int,
+        default=3,
+        help="number of staged hidden-training epochs when --hidden-trainable is set",
+    )
+    parser.add_argument(
+        "--hidden-dopamine-weight",
+        type=float,
+        default=None,
+        help="teacher DOPAMINE weight for hidden layer (defaults to --dopamine-weight)",
+    )
+    parser.add_argument(
+        "--hidden-initial-weight",
+        type=float,
+        default=0.0,
+        help="initial weight on selected memory->hidden synapses when hidden is trainable",
+    )
+    parser.add_argument(
         "--invalid-code-penalty",
         type=float,
         default=1.0,
@@ -526,6 +554,10 @@ def main() -> int:
         raise ValueError("--invalid-code-penalty must be >= 0")
     if args.hidden_neurons < 0:
         raise ValueError("--hidden-neurons must be >= 0")
+    if args.hidden_trainable and args.hidden_neurons < 1:
+        raise ValueError("--hidden-trainable requires --hidden-neurons >= 1")
+    if args.hidden_trainable and args.hidden_epochs < 1:
+        raise ValueError("--hidden-epochs must be >= 1")
     hidden = None
     if args.hidden_neurons > 0:
         if args.hidden_fanin < 1 or args.hidden_fanin > memory.n_memory:
@@ -550,8 +582,19 @@ def main() -> int:
             "synapses": int(hidden.pre.size),
             "do_not_save": True,
             "leak_rev": False,
-            "weights": "fixed +1 sparse co-activation projection",
-            "note": "Fixed AltAILIF reservoir; only hidden -> class_head is trained in KNP",
+            "trainable": bool(args.hidden_trainable),
+            "hidden_epochs": int(args.hidden_epochs) if args.hidden_trainable else 0,
+            "weights": (
+                "trainable SynapticResourceSTDPDeltaSynapse memory -> hidden"
+                if args.hidden_trainable
+                else "fixed +1 sparse co-activation projection"
+            ),
+            "note": (
+                "Staged native KNP training: hidden phase uses teacher DOPAMINE per bit group, "
+                "then frozen hidden feeds head phase"
+                if args.hidden_trainable
+                else "Fixed AltAILIF reservoir; only hidden -> class_head is trained in KNP"
+            ),
         }
     else:
         hidden_meta = {"enabled": False, "n_neurons": 0, "synapses": 0, "note": "no hidden layer"}
@@ -639,6 +682,37 @@ def main() -> int:
         (plastic_pre_count, n_outputs), args.initial_weight, dtype=np.float32
     )
     fit_bits = transformed["fit"][0].astype(np.float64)
+    p_bits = np.maximum(fit_bits.mean(axis=0), 1e-9)
+    hidden_d_h = None
+    hidden_dopa_w = None
+    hidden_init_weights = np.zeros(
+        (memory.n_memory, hidden.n_hidden if hidden is not None else 0), dtype=np.float32
+    )
+    if hidden is not None and args.hidden_trainable:
+        hidden_dopa_value = (
+            args.dopamine_weight
+            if args.hidden_dopamine_weight is None
+            else args.hidden_dopamine_weight
+        )
+        hidden_init_weights[hidden.pre, hidden.post] = float(args.hidden_initial_weight)
+        group_ids = np.minimum(
+            n_outputs - 1,
+            (np.arange(hidden.n_hidden, dtype=np.int64) * n_outputs)
+            // hidden.n_hidden,
+        )
+        hidden_dopa_w = np.full(
+            hidden.n_hidden, hidden_dopa_value, dtype=np.float32
+        )
+        hidden_d_h = (-p_bits[group_ids] * hidden_dopa_w).astype(np.float32)
+        hidden_meta["group_ids"] = group_ids.tolist()
+        hidden_meta["group_size"] = int(hidden.n_hidden // n_outputs)
+        hidden_meta["hidden_d_h"] = hidden_d_h.tolist()
+        hidden_meta["hidden_dopamine_weight"] = hidden_dopa_w.tolist()
+        hidden_meta["teacher_dopamine_delay"] = 2
+        hidden_meta["teacher_excitatory_delay"] = 2
+        hidden_meta["teacher_force_weight"] = float(args.teacher_force_weight)
+        hidden_meta["initial_weight_on_selected_synapses"] = float(args.hidden_initial_weight)
+        _json_write(root / "hidden_source.json", hidden_meta)
     if args.skip_fanin > 0:
         skip_meta = select_direct_skip_inputs(
             segments["fit"]["input_spikes"], transformed["fit"][0], args.skip_fanin
@@ -678,7 +752,9 @@ def main() -> int:
     skip_selected_mask = np.zeros((encoder.n_inputs, n_outputs), dtype=bool)
     if len(skip_pre):
         skip_selected_mask[skip_pre, skip_post] = True
-    p_bits = np.maximum(fit_bits.mean(axis=0), 1e-9)
+    hidden_selected_mask = np.zeros(hidden_init_weights.shape, dtype=bool)
+    if hidden is not None and hidden.pre.size:
+        hidden_selected_mask[hidden.pre, hidden.post] = True
     teacher_dopa_w = np.full(n_outputs, args.dopamine_weight, dtype=np.float32)
     head_d_h = (-p_bits * teacher_dopa_w).astype(np.float32)
     helper_config = {
@@ -698,6 +774,19 @@ def main() -> int:
         "teacher_dopamine_delay": 3 if hidden is not None else 2,
         "teacher_excitatory_delay": 3 if hidden is not None else 2,
         "hidden_delay": 1,
+        "hidden_trainable": 1 if (hidden is not None and args.hidden_trainable) else 0,
+        "hidden_teacher_dopamine_delay": 2,
+        "hidden_teacher_excitatory_delay": 2,
+        "hidden_teacher_force_weight": (
+            float(args.teacher_force_weight)
+            if (hidden is not None and args.hidden_trainable)
+            else 0.0
+        ),
+        "hidden_teacher_dopamine_weight": float(
+            args.dopamine_weight
+            if args.hidden_dopamine_weight is None
+            else args.hidden_dopamine_weight
+        ),
         "write_memory_spikes": 1,
     }
     write_workdir(
@@ -714,6 +803,8 @@ def main() -> int:
         skip_post=skip_post,
         skip_w=skip_init_weights,
         hidden=hidden,
+        hidden_d_h=hidden_d_h,
+        hidden_dopa_w=hidden_dopa_w,
     )
     # Save static arrays outside temp format for the required artifact list.
     np.savez_compressed(
@@ -734,6 +825,11 @@ def main() -> int:
         hidden_pre=(hidden.pre if hidden is not None else np.zeros(0, dtype=np.int32)),
         hidden_post=(hidden.post if hidden is not None else np.zeros(0, dtype=np.int32)),
         hidden_weight=(hidden.weight if hidden is not None else np.zeros(0, dtype=np.float32)),
+        hidden_weights=hidden_init_weights,
+        hidden_d_h=(hidden_d_h if hidden_d_h is not None else np.zeros(0, dtype=np.float32)),
+        hidden_dopamine_weight=(
+            hidden_dopa_w if hidden_dopa_w is not None else np.zeros(0, dtype=np.float32)
+        ),
     )
     _json_write(
         root / "teacher_config.json",
@@ -767,11 +863,15 @@ def main() -> int:
     weights_path_in = workdir / "current_weights.f32"
     weights_path_in.write_bytes(initial_weights.tobytes())
     Path(str(weights_path_in) + ".skip.f32").write_bytes(skip_init_weights.tobytes())
+    Path(str(weights_path_in) + ".hidden.f32").write_bytes(hidden_init_weights.tobytes())
 
     weight_history: dict[str, np.ndarray] = {
         "initial": initial_weights.copy(),
         "skip_initial": skip_init_weights.copy(),
+        "hidden_initial": hidden_init_weights.copy(),
     }
+    hidden_weight_history: dict[str, np.ndarray] = {"initial": hidden_init_weights.copy()}
+    hidden_log_lines: list[str] = []
     threshold_history: dict[str, np.ndarray] = {}
     epoch_records: list[dict[str, Any]] = []
     log_lines: list[str] = []
@@ -784,6 +884,71 @@ def main() -> int:
     selected_thresholds = np.ones(n_outputs, dtype=np.int32)
     selected_train_metrics: dict[str, Any] = {}
     total_start = time.perf_counter()
+    selected_hidden_weights = hidden_init_weights.copy()
+
+    if hidden is not None and args.hidden_trainable:
+        previous_hidden = hidden_init_weights.copy()
+        for hidden_epoch in range(1, args.hidden_epochs + 1):
+            hidden_start = time.perf_counter()
+            hidden_weights_out = workdir / f"hidden_stage_weights_{hidden_epoch:02d}.f32"
+            hidden_spikes_path = workdir / f"hidden_stage_train_{hidden_epoch:02d}.u8"
+            run_helper(
+                [
+                    "train-epoch",
+                    workdir,
+                    weights_path_in,
+                    workdir / "fit_events.txt",
+                    hidden_weights_out,
+                    hidden_spikes_path,
+                    "1",
+                    "1",
+                    "hidden",
+                ]
+            )
+            head_after_hidden = np.fromfile(hidden_weights_out, dtype=np.float32).reshape(
+                plastic_pre_count, n_outputs
+            )
+            skip_after_hidden = np.fromfile(
+                str(hidden_weights_out) + ".skip.f32", dtype=np.float32
+            ).reshape(encoder.n_inputs, n_outputs)
+            hidden_weights_epoch = np.fromfile(
+                str(hidden_weights_out) + ".hidden.f32", dtype=np.float32
+            ).reshape(memory.n_memory, hidden.n_hidden)
+            changed_hidden = int(
+                np.count_nonzero(
+                    hidden_selected_mask
+                    & (np.abs(hidden_weights_epoch - previous_hidden) > 1e-7)
+                )
+            )
+            hidden_elapsed = time.perf_counter() - hidden_start
+            hidden_weight_history[f"epoch_{hidden_epoch:02d}"] = hidden_weights_epoch.copy()
+            hidden_record = {
+                "phase": "hidden",
+                "epoch": hidden_epoch,
+                "changed_hidden_synapses": changed_hidden,
+                "hidden_weight_stats_before": weight_statistics(previous_hidden),
+                "hidden_weight_stats_after": weight_statistics(hidden_weights_epoch),
+                "head_weight_max_abs_change": float(
+                    np.max(np.abs(head_after_hidden - initial_weights))
+                ),
+                "epoch_seconds": hidden_elapsed,
+            }
+            hidden_log_lines.append(json.dumps(hidden_record, ensure_ascii=False))
+            print(
+                f"hidden epoch {hidden_epoch:02d}: changed={changed_hidden} "
+                f"hidden_mean={hidden_weights_epoch.mean():.5f} "
+                f"head_max_change={hidden_record['head_weight_max_abs_change']:.2e} "
+                f"seconds={hidden_elapsed:.2f}"
+            )
+            previous_hidden = hidden_weights_epoch.copy()
+            weights_path_in.write_bytes(head_after_hidden.tobytes())
+            Path(str(weights_path_in) + ".skip.f32").write_bytes(skip_after_hidden.tobytes())
+            Path(str(weights_path_in) + ".hidden.f32").write_bytes(hidden_weights_epoch.tobytes())
+        selected_hidden_weights = previous_hidden.copy()
+        np.savez_compressed(root / "hidden_weight_history.npz", **hidden_weight_history)
+        (root / "hidden_training_log.jsonl").write_text(
+            "\n".join(hidden_log_lines) + "\n", encoding="utf-8"
+        )
 
     for epoch in range(1, args.epochs + 1):
         epoch_start = time.perf_counter()
@@ -799,6 +964,7 @@ def main() -> int:
                 train_spikes_path,
                 "1",
                 "1",
+                "head",
             ]
         )
         weights_epoch = np.fromfile(weights_out, dtype=np.float32).reshape(
@@ -807,6 +973,12 @@ def main() -> int:
         skip_epoch = np.fromfile(
             str(weights_out) + ".skip.f32", dtype=np.float32
         ).reshape(encoder.n_inputs, n_outputs)
+        if hidden is not None and args.hidden_trainable:
+            hidden_epoch_snapshot = np.fromfile(
+                str(weights_out) + ".hidden.f32", dtype=np.float32
+            ).reshape(memory.n_memory, hidden.n_hidden)
+        else:
+            hidden_epoch_snapshot = selected_hidden_weights
         weight_history[f"epoch_{epoch:02d}"] = weights_epoch.copy()
         weight_history[f"skip_epoch_{epoch:02d}"] = skip_epoch.copy()
         changed_memory = count_changed_synapses(previous_weights, weights_epoch)
@@ -894,6 +1066,7 @@ def main() -> int:
         previous_skip_weights = skip_epoch.copy()
         weights_path_in.write_bytes(weights_epoch.tobytes())
         Path(str(weights_path_in) + ".skip.f32").write_bytes(skip_epoch.tobytes())
+        Path(str(weights_path_in) + ".hidden.f32").write_bytes(hidden_epoch_snapshot.tobytes())
 
     weight_history["thresholds_initial"] = np.ones(n_outputs, dtype=np.int32)
     for key, value in threshold_history.items():
@@ -919,7 +1092,15 @@ def main() -> int:
         hidden_pre=(hidden.pre if hidden is not None else np.zeros(0, dtype=np.int32)),
         hidden_post=(hidden.post if hidden is not None else np.zeros(0, dtype=np.int32)),
         hidden_weight=(hidden.weight if hidden is not None else np.zeros(0, dtype=np.float32)),
+        hidden_weights=selected_hidden_weights,
+        hidden_d_h=(hidden_d_h if hidden_d_h is not None else np.zeros(0, dtype=np.float32)),
+        hidden_dopamine_weight=(
+            hidden_dopa_w if hidden_dopa_w is not None else np.zeros(0, dtype=np.float32)
+        ),
     )
+    # Keep hidden weights in the main weight history as well.
+    weight_history["hidden_final"] = selected_hidden_weights.copy()
+    np.savez_compressed(root / "weight_history.npz", **weight_history)
     (root / "knp_training_log.jsonl").write_text(
         "\n".join(log_lines) + "\n", encoding="utf-8"
     )
@@ -930,6 +1111,9 @@ def main() -> int:
     final_weights_path.write_bytes(selected_weights.astype(np.float32).tobytes())
     Path(str(final_weights_path) + ".skip.f32").write_bytes(
         selected_skip_weights.astype(np.float32).tobytes()
+    )
+    Path(str(final_weights_path) + ".hidden.f32").write_bytes(
+        selected_hidden_weights.astype(np.float32).tobytes()
     )
 
     final_metrics: dict[str, dict[str, Any]] = {}
@@ -951,7 +1135,7 @@ def main() -> int:
             segments[name]["input_spikes"],
             skip_weights=selected_skip_weights,
             hidden=hidden,
-            hidden_spec=hidden_spec,
+            hidden_spec=(hidden_spec if not (hidden is not None and args.hidden_trainable) else None),
         )
         final_metrics[name] = metrics
         potential_stats_for_audit[name] = stats
@@ -1076,6 +1260,11 @@ def main() -> int:
         skip_post=skip_post,
         skip_weights=selected_skip_weights,
         hidden=hidden,
+        hidden_weights_matrix=(
+            selected_hidden_weights
+            if (hidden is not None and args.hidden_trainable)
+            else None
+        ),
     )
     _json_write(root / "hardware_audit.json", audit)
 
@@ -1110,7 +1299,7 @@ def main() -> int:
                     for name in ("cal", "val", "test")
                 }
             }
-            if hidden is not None
+            if hidden is not None and hidden_spec is not None
             else {}
         ),
         "latency": {
@@ -1188,6 +1377,7 @@ def main() -> int:
         "fixed_memory_quality": quality,
         "quality_above_zero_baseline_on_cal_val_test": bool(above_baseline),
         "memory_plasticity_activated": False,
+        "hidden_layer_trainable": bool(hidden is not None and args.hidden_trainable),
         "decision": (
             "Fixed memory was retained for v1 because teacher-off quality is above "
             "the zero baseline on cal, val and test. Stage 3 memory plasticity was "
@@ -1234,7 +1424,17 @@ def main() -> int:
             "topology": memory_meta["note"],
             "spec": memory_meta,
         },
-        "hidden": hidden_meta,
+        "hidden": {
+            **hidden_meta,
+            "changed_hidden_synapses": int(
+                np.count_nonzero(
+                    hidden_selected_mask
+                    & (np.abs(selected_hidden_weights - hidden_init_weights) > 1e-7)
+                )
+            )
+            if hidden is not None
+            else 0,
+        },
         "stdp": {
             "plastic_projection": (
                 ("hidden" if hidden is not None else "memory")
@@ -1318,6 +1518,16 @@ def main() -> int:
             "memory_source": "memory_source.json",
             "direct_skip": "direct_skip.json",
             "hidden_source": "hidden_source.json",
+            "hidden_weight_history": (
+                "hidden_weight_history.npz"
+                if hidden is not None and args.hidden_trainable
+                else None
+            ),
+            "hidden_training_log": (
+                "hidden_training_log.jsonl"
+                if hidden is not None and args.hidden_trainable
+                else None
+            ),
         },
     }
     _json_write(root / "run.json", run_metadata)

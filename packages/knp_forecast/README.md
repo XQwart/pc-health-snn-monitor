@@ -90,6 +90,12 @@ packages/knp_forecast/native/build.sh
   --stage 2 --output runs/knp_native_classifier_stage2_hidden64 \
   --epochs 5 --hidden-neurons 64 --hidden-fanin 8 --hidden-threshold 2
 
+# Обучаемый hidden-слой: staged-обучение (hidden phase -> frozen head phase)
+.venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
+  --stage 2 --output runs/knp_native_classifier_stage2_hidden_trainable \
+  --epochs 5 --hidden-neurons 64 --hidden-fanin 32 --hidden-threshold 1 \
+  --hidden-trainable --hidden-epochs 3
+
 # Пост-тренировочная квантизация и экспорт под AltAI-2
 .venv-knp/bin/python packages/knp_forecast/src/export_native_altai.py \
   --run runs/knp_native_classifier_stage2

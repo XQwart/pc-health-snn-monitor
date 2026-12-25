@@ -616,6 +616,8 @@ def write_workdir(
     skip_post: np.ndarray | None = None,
     skip_w: np.ndarray | None = None,
     hidden: FixedHidden | None = None,
+    hidden_d_h: np.ndarray | None = None,
+    hidden_dopa_w: np.ndarray | None = None,
 ) -> Path:
     """Write the sparse network description consumed by the C++ helper."""
     directory = Path(directory)
@@ -640,6 +642,12 @@ def write_workdir(
         (directory / "m2h_pre.i32").write_bytes(hidden.pre.astype(np.int32).tobytes())
         (directory / "m2h_post.i32").write_bytes(hidden.post.astype(np.int32).tobytes())
         (directory / "m2h_weight.f32").write_bytes(hidden.weight.astype(np.float32).tobytes())
+    if hidden_d_h is not None:
+        (directory / "hidden_d_h.f32").write_bytes(np.asarray(hidden_d_h, dtype=np.float32).tobytes())
+    if hidden_dopa_w is not None:
+        (directory / "hidden_dopa_w.f32").write_bytes(
+            np.asarray(hidden_dopa_w, dtype=np.float32).tobytes()
+        )
     if head_d_h is not None:
         (directory / "head_d_h.f32").write_bytes(np.asarray(head_d_h, dtype=np.float32).tobytes())
     if teacher_dopa_w is not None:

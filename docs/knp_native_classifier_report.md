@@ -273,8 +273,39 @@ skip-ветки.
 хотя остальные проверки (KNP vs NumPy, reset) прошли. Случайное
 co-activation-смешивание теряет часть информации по сравнению с прямым
 доступом головы ко всем 336 нейронам памяти. Поэтому фиксированный hidden
-не включён в основную модель; для обучаемого hidden понадобится отдельный
-target/dopamine-сигнал или staged-обучение.
+не включён в основную модель.
+
+### Обучаемый hidden: staged-обучение в KNP
+
+Дополнительно реализован и проверен обучаемый hidden-слой
+(`--hidden-trainable`):
+
+- `memory -> hidden` — пластичная `SynapticResourceSTDPDeltaSynapse`
+  (2048/4096 синапсов в зависимости от fanin);
+- 64 скрытых нейрона разбиты на 4 группы по 16, каждая группа получает
+  teacher-DOPAMINE от соответствующего ordinal-бита;
+- этап hidden: hidden forced-current, head заморожен; веса hidden меняются
+  внутри KNP;
+- этап head: hidden заморожен, teacher включён только на голове, hidden
+  работает естественно;
+- сохранены `hidden_weight_history.npz`, `hidden_training_log.jsonl`,
+  `hidden_weights` в `knp_final_weights.npz`.
+
+Результаты stage 2:
+
+| Вариант | cal macro-F1 | val macro-F1 | test macro-F1 | test invalid |
+|---|---:|---:|---:|---:|
+| Без hidden (основной) | **0.3897** | **0.3099** | **0.2887** | **0.0000** |
+| hidden trainable, fanin 32, D_hidden=0.005 | 0.3573 | 0.2338 | 0.2796 | 0.0132 |
+| hidden trainable, fanin 64, D_hidden=0.05, init 0.1 | 0.2978 | 0.2116 | 0.2448 | 0.0033 |
+
+Обучение hidden механически работает: изменились все 2048/4096 скрытых
+синапсов, KNP vs NumPy readout — 0 расхождений. Но качество обоих вариантов
+хуже основного: сжатие 336 признаков памяти в 64 скрытых нейрона теряет
+информацию, а teacher-сигнал по группам битов не даёт достаточной
+специализации. Поэтому основным остаётся двухслойный вариант
+`memory -> class_head`; обучаемый hidden сохранён как воспроизводимый
+эксперимент.
 
 ## Этап 3 — перенос обучения на память
 
@@ -411,7 +442,10 @@ target/dopamine-сигнал или staged-обучение.
 - `runs/knp_native_classifier_stage2_direct_skip/` — skip-ветка 176 линий;
 - `runs/knp_native_classifier_stage2_hidden64/`,
   `runs/knp_native_classifier_stage2_hidden64_f16/` — фиксированный hidden
-  слой 64 нейрона (fanin 8 и 16).
+  слой 64 нейрона (fanin 8 и 16);
+- `runs/knp_native_classifier_stage2_hidden_trainable/`,
+  `runs/knp_native_classifier_stage2_hidden_trainable_f64/` — обучаемый
+  staged hidden-слой (fanin 32 и 64).
 
 Ключевые файлы каждого прогона: `run.json`, `target_definition.json`,
 `encoder.json`, `class_counts.json`, `teacher_config.json`,
