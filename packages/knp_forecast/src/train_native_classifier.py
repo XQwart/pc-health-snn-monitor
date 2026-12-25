@@ -28,6 +28,7 @@ from native_classifier import (
     FixedMemory,
     STAGE1_THRESHOLD_C,
     TargetDefinition,
+    build_fixed_hidden,
     build_fixed_memory,
     class_counts,
     compute_metrics,
@@ -105,6 +106,65 @@ def _memory_reference_spec(
     )
 
 
+def _hidden_reference_spec(
+    encoder: TelemetryEncoder,
+    memory: FixedMemory,
+    hidden: Any,
+) -> ah.AltAINetworkSpec:
+    mem_pop = ah.AltAIPopulationSpec(
+        name="memory",
+        n_neurons=memory.n_memory,
+        activation_threshold=memory.thresholds,
+        potential_leak=memory.leaks,
+        potential_reset_value=0,
+        negative_activation_threshold=32767,
+        is_diff=False,
+        is_reset=True,
+        leak_rev=True,
+        saturate=True,
+        do_not_save=False,
+    )
+    hid_pop = ah.AltAIPopulationSpec(
+        name="hidden",
+        n_neurons=hidden.n_hidden,
+        activation_threshold=hidden.thresholds,
+        potential_leak=hidden.leaks,
+        potential_reset_value=0,
+        negative_activation_threshold=32767,
+        is_diff=False,
+        is_reset=True,
+        leak_rev=False,
+        saturate=True,
+        do_not_save=True,
+    )
+    i2m = ah.AltAIProjectionSpec(
+        name="input_to_memory",
+        src_pop="input",
+        dst_pop="memory",
+        pre=memory.pre,
+        post=memory.post,
+        weight=np.asarray(memory.weight, dtype=np.int32),
+        delay=1,
+    )
+    m2h = ah.AltAIProjectionSpec(
+        name="memory_to_hidden",
+        src_pop="memory",
+        dst_pop="hidden",
+        pre=hidden.pre,
+        post=hidden.post,
+        weight=np.rint(hidden.weight).astype(np.int32),
+        delay=1,
+    )
+    return ah.AltAINetworkSpec(
+        n_inputs=encoder.n_inputs,
+        populations=[mem_pop, hid_pop],
+        projections=[i2m, m2h],
+        output_pop="hidden",
+        output_delay_ticks=2,
+        ticks_per_sample=1,
+    )
+
+
 def hardware_audit(
     memory: FixedMemory,
     weights: np.ndarray,
@@ -114,6 +174,7 @@ def hardware_audit(
     skip_pre: np.ndarray | None = None,
     skip_post: np.ndarray | None = None,
     skip_weights: np.ndarray | None = None,
+    hidden: Any | None = None,
 ) -> dict[str, Any]:
     """Audit native float STDP weights against AltAI-2 constraints."""
     weights = np.asarray(weights, dtype=np.float64)
@@ -148,7 +209,23 @@ def hardware_audit(
     zero_weight_synapses = int(np.count_nonzero(all_plastic == 0.0))
     weights_are_integer = bool(np.all(all_plastic == np.round(all_plastic)))
     max_abs = float(np.abs(all_plastic).max()) if all_plastic.size else 0.0
-    head_max_fanin = int(memory.n_memory + (max(skip_per_output) if skip_per_output else 0))
+    head_max_fanin = int(weights.shape[0] + (max(skip_per_output) if skip_per_output else 0))
+    hidden_pre = np.asarray(hidden.pre if hidden is not None else [], dtype=np.int64)
+    hidden_post = np.asarray(hidden.post if hidden is not None else [], dtype=np.int64)
+    hidden_weight = (
+        np.asarray(hidden.weight, dtype=np.float64)
+        if hidden is not None
+        else np.zeros(0, dtype=np.float64)
+    )
+    hidden_unique = 0
+    hidden_fanin = 0
+    if hidden is not None and hidden.n_hidden > 0:
+        hidden_fanin = int(np.bincount(hidden_post, minlength=hidden.n_hidden).max())
+        per_hidden = [
+            np.unique(np.abs(hidden_weight[hidden_post == neuron])).size
+            for neuron in range(hidden.n_hidden)
+        ]
+        hidden_unique = int(max(per_hidden, default=0))
     checks = {
         "neuron_model_supported": True,
         "weights_integer": weights_are_integer,
@@ -157,8 +234,12 @@ def hardware_audit(
         <= ah.ALTAI_MAX_UNIQUE_WEIGHTS_PER_NEURON,
         "within_4_unique_weights_per_memory_neuron": int(memory_unique.max())
         <= ah.ALTAI_MAX_UNIQUE_WEIGHTS_PER_NEURON,
-        "no_exact_zero_weights": zero_weight_synapses == 0,
+        "no_exact_zero_weights": zero_weight_synapses == 0
+        and (hidden is None or bool(np.all(hidden_weight != 0.0))),
         "memory_fan_in_within_512": int(memory_in_fanin.max()) <= ah.ALTAI_INPUTS_PER_CORE,
+        "hidden_fan_in_within_512": hidden is None or hidden_fanin <= ah.ALTAI_INPUTS_PER_CORE,
+        "within_4_unique_weights_per_hidden_neuron": hidden is None
+        or hidden_unique <= ah.ALTAI_MAX_UNIQUE_WEIGHTS_PER_NEURON,
         "head_fan_in_within_512": head_max_fanin <= ah.ALTAI_INPUTS_PER_CORE,
         "potential_leak_in_bias_range": bool(
             np.all(memory.leaks >= ah.ALTAI_BIAS_MIN)
@@ -185,17 +266,23 @@ def hardware_audit(
         reasons.append(f"{zero_weight_synapses} plastic weights are exactly zero")
     return {
         "neuron_model": "AltAILIF + SynapticResourceSTDPAltAILIF",
-        "total_neurons": int(memory.n_memory + n_outputs),
+        "total_neurons": int(memory.n_memory + (hidden.n_hidden if hidden is not None else 0) + n_outputs),
         "total_synapses": int(
-            memory.pre.size + n_outputs * memory.n_memory + skip_pre.size
+            memory.pre.size
+            + (hidden.pre.size if hidden is not None else 0)
+            + n_outputs * weights.shape[0]
+            + skip_pre.size
         ),
         "memory_neurons": int(memory.n_memory),
+        "hidden_neurons": int(hidden.n_hidden) if hidden is not None else 0,
         "head_neurons": int(n_outputs),
         "input_lines": int(encoder.n_inputs),
         "max_abs_head_weight": max_abs,
         "head_unique_abs_weights_per_neuron": unique_counts,
         "memory_unique_abs_weights_max": int(memory_unique.max()),
         "memory_max_fan_in": int(memory_in_fanin.max()),
+        "hidden_max_fan_in": hidden_fanin,
+        "hidden_unique_abs_weights_max": hidden_unique,
         "head_max_fan_in": head_max_fanin,
         "direct_skip_synapses": int(skip_pre.size),
         "direct_skip_fanin_per_output": skip_per_output,
@@ -238,6 +325,8 @@ def _model_metrics_for_split(
     memory_spec: ah.AltAINetworkSpec,
     input_spikes: np.ndarray,
     skip_weights: np.ndarray | None = None,
+    hidden: Any | None = None,
+    hidden_spec: ah.AltAINetworkSpec | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], float]:
     spikes_path = workdir / f"{split_name}_final.u8"
     t0 = time.perf_counter()
@@ -248,9 +337,15 @@ def _model_metrics_for_split(
     spikes = read_output_spikes(spikes_path, len(bits), weights.shape[1])
     mem_path = Path(str(spikes_path) + ".mem.u8")
     mem_spikes = _read_mem_spikes(mem_path, len(bits), memory_spec.population("memory").n_neurons)
-    # KNP CPU readout vs exact NumPy reference on the same KNP memory spikes
+    if hidden is not None:
+        pre_spikes = _read_mem_spikes(
+            Path(str(spikes_path) + ".hidden.u8"), len(bits), hidden.n_hidden
+        )
+    else:
+        pre_spikes = mem_spikes
+    # KNP CPU readout vs exact NumPy reference on the same KNP pre-head spikes
     # plus the optional direct input -> head plastic projection.
-    head_potentials = mem_spikes.astype(np.float64) @ weights.astype(np.float64)
+    head_potentials = pre_spikes.astype(np.float64) @ weights.astype(np.float64)
     if skip_weights is not None:
         head_potentials = head_potentials + (
             np.asarray(input_spikes, dtype=np.float64) @ np.asarray(skip_weights, dtype=np.float64)
@@ -258,7 +353,14 @@ def _model_metrics_for_split(
     ref_from_knp_mem = predict_bits_from_potential(head_potentials, thresholds)
     readout_mismatches = int(np.count_nonzero(spikes != ref_from_knp_mem))
     # KNP memory spikes vs NumPy AltAILIF reference simulation.
-    numpy_mem_spikes, potential_stats = ah.simulate_altai_network(memory_spec, input_spikes)
+    numpy_mem_spikes, mem_stats = ah.simulate_altai_network(memory_spec, input_spikes)
+    memory_mismatches = int(np.count_nonzero(mem_spikes.astype(bool) != numpy_mem_spikes))
+    hidden_mismatches = None
+    if hidden is not None and hidden_spec is not None:
+        numpy_hidden_spikes, potential_stats = ah.simulate_altai_network(hidden_spec, input_spikes)
+        hidden_mismatches = int(np.count_nonzero(pre_spikes.astype(bool) != numpy_hidden_spikes))
+    else:
+        potential_stats = mem_stats
     potential_stats = dict(potential_stats)
     head_min = float(head_potentials.min()) if head_potentials.size else 0.0
     head_max = float(head_potentials.max()) if head_potentials.size else 0.0
@@ -275,10 +377,11 @@ def _model_metrics_for_split(
         potential_stats.get("within_16bit_potential", False)
         and potential_stats["head_within_16bit_potential"]
     )
-    memory_mismatches = int(np.count_nonzero(mem_spikes.astype(bool) != numpy_mem_spikes))
     metrics = compute_metrics(spikes, bits, classes)
     metrics["knp_vs_numpy_readout_mismatches"] = readout_mismatches
     metrics["knp_memory_vs_numpy_mismatches"] = memory_mismatches
+    if hidden_mismatches is not None:
+        metrics["knp_hidden_vs_numpy_mismatches"] = hidden_mismatches
     metrics["knp_eval_seconds"] = elapsed
     metrics["knp_us_per_sample"] = 1e6 * elapsed / max(len(bits), 1)
     metrics["potential_stats"] = potential_stats
@@ -325,6 +428,15 @@ def _make_args() -> argparse.Namespace:
         default=0,
         help="number of fit-selected direct input -> head plastic lines per output (0 disables)",
     )
+    parser.add_argument(
+        "--hidden-neurons",
+        type=int,
+        default=0,
+        help="fixed AltAILIF hidden reservoir neurons between memory and head (0 disables)",
+    )
+    parser.add_argument("--hidden-fanin", type=int, default=8)
+    parser.add_argument("--hidden-threshold", type=int, default=2)
+    parser.add_argument("--hidden-seed", type=int, default=0)
     parser.add_argument(
         "--invalid-code-penalty",
         type=float,
@@ -412,14 +524,50 @@ def main() -> int:
         raise ValueError("--skip-fanin must be >= 0")
     if args.invalid_code_penalty < 0:
         raise ValueError("--invalid-code-penalty must be >= 0")
-    max_skip_fanin = ah.ALTAI_INPUTS_PER_CORE - int(memory.n_memory)
+    if args.hidden_neurons < 0:
+        raise ValueError("--hidden-neurons must be >= 0")
+    hidden = None
+    if args.hidden_neurons > 0:
+        if args.hidden_fanin < 1 or args.hidden_fanin > memory.n_memory:
+            raise ValueError("--hidden-fanin must be in [1, n_memory]")
+        if args.hidden_threshold < 1:
+            raise ValueError("--hidden-threshold must be >= 1")
+        hidden = build_fixed_hidden(
+            memory,
+            n_hidden=args.hidden_neurons,
+            fanin=args.hidden_fanin,
+            threshold=args.hidden_threshold,
+            leak=0,
+            seed=args.hidden_seed,
+        )
+        hidden_meta = {
+            "enabled": True,
+            "n_neurons": hidden.n_hidden,
+            "fanin_from_memory": args.hidden_fanin,
+            "threshold": args.hidden_threshold,
+            "leak": 0,
+            "seed": args.hidden_seed,
+            "synapses": int(hidden.pre.size),
+            "do_not_save": True,
+            "leak_rev": False,
+            "weights": "fixed +1 sparse co-activation projection",
+            "note": "Fixed AltAILIF reservoir; only hidden -> class_head is trained in KNP",
+        }
+    else:
+        hidden_meta = {"enabled": False, "n_neurons": 0, "synapses": 0, "note": "no hidden layer"}
+    _json_write(root / "hidden_source.json", hidden_meta)
+    plastic_pre_count = hidden.n_hidden if hidden is not None else memory.n_memory
+    max_skip_fanin = ah.ALTAI_INPUTS_PER_CORE - int(plastic_pre_count)
     if args.skip_fanin > max_skip_fanin:
         raise ValueError(
             f"--skip-fanin {args.skip_fanin} exceeds hardware fan-in budget {max_skip_fanin} "
-            f"after {memory.n_memory} memory synapses per head neuron"
+            f"after {plastic_pre_count} pre-head synapses per head neuron"
         )
     n_outputs = 1 if args.stage == 1 else 4
     memory_spec = _memory_reference_spec(encoder, memory)
+    hidden_spec = (
+        _hidden_reference_spec(encoder, memory, hidden) if hidden is not None else None
+    )
 
     segments: dict[str, dict[str, Any]] = {}
     transformed: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
@@ -488,7 +636,7 @@ def main() -> int:
     _json_write(root / "class_counts.json", class_counts_payload)
 
     initial_weights = np.full(
-        (memory.n_memory, n_outputs), args.initial_weight, dtype=np.float32
+        (plastic_pre_count, n_outputs), args.initial_weight, dtype=np.float32
     )
     fit_bits = transformed["fit"][0].astype(np.float64)
     if args.skip_fanin > 0:
@@ -546,7 +694,10 @@ def main() -> int:
         "w_max": args.w_max,
         "dopamine_plasticity_period": 10,
         "dopamine_plasticity_time": 10,
-        "output_delay_ticks": 2,
+        "output_delay_ticks": 3 if hidden is not None else 2,
+        "teacher_dopamine_delay": 3 if hidden is not None else 2,
+        "teacher_excitatory_delay": 3 if hidden is not None else 2,
+        "hidden_delay": 1,
         "write_memory_spikes": 1,
     }
     write_workdir(
@@ -562,6 +713,7 @@ def main() -> int:
         skip_pre=skip_pre,
         skip_post=skip_post,
         skip_w=skip_init_weights,
+        hidden=hidden,
     )
     # Save static arrays outside temp format for the required artifact list.
     np.savez_compressed(
@@ -576,6 +728,12 @@ def main() -> int:
         skip_pre=skip_pre,
         skip_post=skip_post,
         skip_weights=skip_init_weights,
+        hidden_n_neurons=np.array(hidden.n_hidden if hidden is not None else 0, dtype=np.int32),
+        hidden_thresholds=(hidden.thresholds if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_leaks=(hidden.leaks if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_pre=(hidden.pre if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_post=(hidden.post if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_weight=(hidden.weight if hidden is not None else np.zeros(0, dtype=np.float32)),
     )
     _json_write(
         root / "teacher_config.json",
@@ -644,7 +802,7 @@ def main() -> int:
             ]
         )
         weights_epoch = np.fromfile(weights_out, dtype=np.float32).reshape(
-            memory.n_memory, n_outputs
+            plastic_pre_count, n_outputs
         )
         skip_epoch = np.fromfile(
             str(weights_out) + ".skip.f32", dtype=np.float32
@@ -670,13 +828,13 @@ def main() -> int:
                 cal_spikes_path,
             ]
         )
-        cal_mem = _read_mem_spikes(
-            Path(str(cal_spikes_path) + ".mem.u8"),
+        cal_pre_spikes = _read_mem_spikes(
+            Path(str(cal_spikes_path) + (".hidden.u8" if hidden is not None else ".mem.u8")),
             len(transformed["cal"][0]),
-            memory.n_memory,
+            plastic_pre_count,
         )
         cal_bits, cal_classes, _ = transformed["cal"]
-        cal_potentials = cal_mem.astype(np.float64) @ weights_epoch.astype(np.float64)
+        cal_potentials = cal_pre_spikes.astype(np.float64) @ weights_epoch.astype(np.float64)
         cal_potentials = cal_potentials + (
             segments["cal"]["input_spikes"].astype(np.float64)
             @ skip_epoch.astype(np.float64)
@@ -755,6 +913,12 @@ def main() -> int:
         skip_pre=skip_pre,
         skip_post=skip_post,
         skip_weights=selected_skip_weights,
+        hidden_n_neurons=np.array(hidden.n_hidden if hidden is not None else 0, dtype=np.int32),
+        hidden_thresholds=(hidden.thresholds if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_leaks=(hidden.leaks if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_pre=(hidden.pre if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_post=(hidden.post if hidden is not None else np.zeros(0, dtype=np.int32)),
+        hidden_weight=(hidden.weight if hidden is not None else np.zeros(0, dtype=np.float32)),
     )
     (root / "knp_training_log.jsonl").write_text(
         "\n".join(log_lines) + "\n", encoding="utf-8"
@@ -786,6 +950,8 @@ def main() -> int:
             memory_spec,
             segments[name]["input_spikes"],
             skip_weights=selected_skip_weights,
+            hidden=hidden,
+            hidden_spec=hidden_spec,
         )
         final_metrics[name] = metrics
         potential_stats_for_audit[name] = stats
@@ -909,6 +1075,7 @@ def main() -> int:
         skip_pre=skip_pre,
         skip_post=skip_post,
         skip_weights=selected_skip_weights,
+        hidden=hidden,
     )
     _json_write(root / "hardware_audit.json", audit)
 
@@ -931,6 +1098,21 @@ def main() -> int:
             }
             for name in ("cal", "val", "test")
         },
+        **(
+            {
+                "knp_hidden_vs_numpy_altailif_reference": {
+                    name: {
+                        "mismatched_spikes": final_metrics[name].get(
+                            "knp_hidden_vs_numpy_mismatches", 0
+                        ),
+                        "samples": final_metrics[name]["n_samples"],
+                    }
+                    for name in ("cal", "val", "test")
+                }
+            }
+            if hidden is not None
+            else {}
+        ),
         "latency": {
             "ticks_per_forecast": 1,
             "output_latency_ticks": 2,
@@ -1052,9 +1234,11 @@ def main() -> int:
             "topology": memory_meta["note"],
             "spec": memory_meta,
         },
+        "hidden": hidden_meta,
         "stdp": {
             "plastic_projection": (
-                "memory -> class_head SynapticResourceSTDPDeltaSynapse"
+                ("hidden" if hidden is not None else "memory")
+                + " -> class_head SynapticResourceSTDPDeltaSynapse"
                 + (
                     " + direct input -> class_head SynapticResourceSTDPDeltaSynapse"
                     if len(skip_pre)
@@ -1133,6 +1317,7 @@ def main() -> int:
             "stage3_memory_assessment": "stage3_memory_assessment.json",
             "memory_source": "memory_source.json",
             "direct_skip": "direct_skip.json",
+            "hidden_source": "hidden_source.json",
         },
     }
     _json_write(root / "run.json", run_metadata)

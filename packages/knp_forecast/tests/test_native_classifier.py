@@ -10,6 +10,7 @@ from native_classifier import (
     DEFAULT_NATIVE_RUNNER,
     FixedMemory,
     TargetDefinition,
+    build_fixed_hidden,
     build_fixed_memory,
     build_teacher_stream,
     class_counts,
@@ -22,6 +23,7 @@ from native_classifier import (
     select_direct_skip_inputs,
     select_thresholds,
 )
+from export_native_altai import quantize_head_weights, select_quantized_thresholds
 from telemetry_encoder import MetricCode, TelemetryEncoder
 
 
@@ -128,6 +130,40 @@ class NativeClassifierTest(unittest.TestCase):
             )["f1"],
             1.0,
         )
+
+    def test_fixed_hidden_builder_is_deterministic_and_sparse(self):
+        metric = MetricCode("temp", (10.0, 20.0), (0.2, 0.5))
+        encoder = TelemetryEncoder([metric])
+        memory = build_fixed_memory(encoder)
+        hidden = build_fixed_hidden(memory, n_hidden=8, fanin=2, threshold=2, seed=7)
+        self.assertEqual(hidden.n_hidden, 8)
+        self.assertEqual(hidden.pre.shape, (16,))
+        self.assertEqual(hidden.post.shape, (16,))
+        self.assertTrue(np.all(hidden.weight == 1.0))
+        self.assertTrue(np.all(hidden.thresholds == 2))
+        self.assertTrue(np.all((hidden.pre >= 0) & (hidden.pre < memory.n_memory)))
+        self.assertEqual(np.bincount(hidden.post, minlength=8).tolist(), [2] * 8)
+        second = build_fixed_hidden(memory, n_hidden=8, fanin=2, threshold=2, seed=7)
+        np.testing.assert_array_equal(hidden.pre, second.pre)
+        np.testing.assert_array_equal(hidden.post, second.post)
+
+    def test_head_quantization_satisfies_altai_constraints(self):
+        rng = np.random.default_rng(3)
+        weights = rng.normal(0.0, 0.2, size=(64, 4)).astype(np.float32)
+        quantized, meta = quantize_head_weights(weights, target_max=64, max_unique=4)
+        self.assertEqual(quantized.shape, weights.shape)
+        self.assertEqual(quantized.dtype, np.int32)
+        self.assertTrue(np.all(quantized != 0))
+        self.assertTrue(np.all(np.abs(quantized) <= 64))
+        for j in range(4):
+            self.assertLessEqual(np.unique(np.abs(quantized[:, j])).size, 4)
+        self.assertEqual(meta["target_max_abs_weight"], 64)
+        potentials = rng.integers(0, 100, size=(50, 4)).astype(np.float64)
+        bits = (potentials >= np.median(potentials, axis=0)).astype(np.uint8)
+        thresholds = select_quantized_thresholds(potentials, bits, invalid_penalty=1.0)
+        self.assertEqual(thresholds.shape, (4,))
+        self.assertEqual(thresholds.dtype, np.int32)
+        self.assertTrue(np.all(thresholds >= 1))
 
     def test_direct_skip_selection_respects_fanin_and_uses_fit_only(self):
         rng = np.random.default_rng(0)

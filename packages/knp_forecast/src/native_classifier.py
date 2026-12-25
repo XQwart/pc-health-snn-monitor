@@ -313,6 +313,57 @@ def build_fixed_memory(encoder: TelemetryEncoder) -> FixedMemory:
 
 
 
+@dataclass(frozen=True)
+class FixedHidden:
+    """Deterministic fixed memory -> hidden AltAILIF reservoir layer."""
+
+    n_hidden: int
+    thresholds: np.ndarray
+    leaks: np.ndarray
+    pre: np.ndarray
+    post: np.ndarray
+    weight: np.ndarray
+
+
+def build_fixed_hidden(
+    memory: FixedMemory,
+    *,
+    n_hidden: int = 64,
+    fanin: int = 8,
+    threshold: int = 2,
+    leak: int = 0,
+    seed: int = 0,
+) -> FixedHidden:
+    """Build a deterministic fixed sparse memory -> hidden projection.
+
+    Hidden neurons combine random subsets of memory neurons (co-activation
+    features).  They are fixed and do not receive teacher/dopamine signals;
+    only the following hidden -> class_head projection is trained in KNP.
+    """
+    if n_hidden < 1 or fanin < 1:
+        raise ValueError("n_hidden and fanin must be positive")
+    if fanin > memory.n_memory:
+        raise ValueError("hidden fanin exceeds memory neuron count")
+    rng = np.random.default_rng(seed)
+    pre: list[int] = []
+    post: list[int] = []
+    weight: list[float] = []
+    for hidden_idx in range(n_hidden):
+        chosen = rng.choice(memory.n_memory, size=fanin, replace=False)
+        for memory_idx in chosen.tolist():
+            pre.append(int(memory_idx))
+            post.append(hidden_idx)
+            weight.append(1.0)
+    return FixedHidden(
+        n_hidden=n_hidden,
+        thresholds=np.full(n_hidden, int(threshold), dtype=np.int32),
+        leaks=np.full(n_hidden, int(leak), dtype=np.int32),
+        pre=np.asarray(pre, dtype=np.int32),
+        post=np.asarray(post, dtype=np.int32),
+        weight=np.asarray(weight, dtype=np.float32),
+    )
+
+
 def load_revised_carry_memory(
     encoder: TelemetryEncoder,
     spec_path: str | Path,
@@ -564,6 +615,7 @@ def write_workdir(
     skip_pre: np.ndarray | None = None,
     skip_post: np.ndarray | None = None,
     skip_w: np.ndarray | None = None,
+    hidden: FixedHidden | None = None,
 ) -> Path:
     """Write the sparse network description consumed by the C++ helper."""
     directory = Path(directory)
@@ -578,9 +630,16 @@ def write_workdir(
     (directory / "i2m_post.i32").write_bytes(np.asarray(memory.post, dtype=np.int32).tobytes())
     (directory / "i2m_weight.f32").write_bytes(np.asarray(memory.weight, dtype=np.float32).tobytes())
     weights = np.asarray(initial_weights, dtype=np.float32)
-    if weights.shape != (memory.n_memory, n_outputs):
-        raise ValueError(f"expected weights shape {(memory.n_memory, n_outputs)}, got {weights.shape}")
+    plastic_pre = hidden.n_hidden if hidden is not None else memory.n_memory
+    if weights.shape != (plastic_pre, n_outputs):
+        raise ValueError(f"expected weights shape {(plastic_pre, n_outputs)}, got {weights.shape}")
     (directory / "w0.f32").write_bytes(weights.tobytes())
+    if hidden is not None:
+        (directory / "hidden_thr.i32").write_bytes(hidden.thresholds.astype(np.int32).tobytes())
+        (directory / "hidden_leak.i32").write_bytes(hidden.leaks.astype(np.int32).tobytes())
+        (directory / "m2h_pre.i32").write_bytes(hidden.pre.astype(np.int32).tobytes())
+        (directory / "m2h_post.i32").write_bytes(hidden.post.astype(np.int32).tobytes())
+        (directory / "m2h_weight.f32").write_bytes(hidden.weight.astype(np.float32).tobytes())
     if head_d_h is not None:
         (directory / "head_d_h.f32").write_bytes(np.asarray(head_d_h, dtype=np.float32).tobytes())
     if teacher_dopa_w is not None:
@@ -601,6 +660,7 @@ def write_workdir(
         "backend_path": str(Path(backend_path)),
         "n_inputs": encoder.n_inputs,
         "n_memory": memory.n_memory,
+        "n_hidden": hidden.n_hidden if hidden is not None else 0,
         "n_outputs": n_outputs,
         "input_delay": 1,
         "plastic_delay": 1,

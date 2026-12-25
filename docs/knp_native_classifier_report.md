@@ -14,6 +14,10 @@
 - KNP CPU, эталонный NumPy-расчёт и проверка сброса дают 0 расхождений;
 - аппаратный аудит явно показывает, что float-веса KNP не готовы к выгрузке на
   AltAI-2 без отдельной квантизации/калибровки;
+- после пост-тренировочной квантизации головы получен `altai_spec.npz`,
+  прошедший аппаратный аудит (340 нейронов, 2952 синапса, 4 уникальных
+  модуля веса на нейрон, fan-in <= 512, 2 ядра); KNP CPU exported graph ==
+  NumPy spec == quantized readout, 0 расхождений;
 - проверка на физическом AltAI **не выполнялась** (оборудования/бэкенда в
   рабочем окружении нет).
 
@@ -244,6 +248,34 @@ skip-ветки исчезло**: test macro-F1 `0.2740` ниже, чем у о�
 воспроизводимые опции/эксперимент, а основной вариант пока остаётся без
 skip-ветки.
 
+
+## Дополнительный вариант: фиксированный скрытый слой (`memory -> hidden -> head`)
+
+Проверен reservoir-вариант из обсуждения: между памятью и головой добавлен
+фиксированный слой из 64 AltAILIF-нейронов, который не обучается:
+
+```text
+336 памяти -> 64 fixed hidden (fanin 8/16, threshold 2) -> 4 plastic head
+```
+
+В KNP по-прежнему обучается только `hidden -> class_head`; teacher-DOPAMINE
+приходит на голову, у hidden своей целевой метки нет. Веса `memory -> hidden`
+фиксированы (`+1`), по 8 или 16 случайных нейронов памяти на скрытый нейрон,
+порог 2.
+
+| Вариант | cal macro-F1 | val macro-F1 | test macro-F1 | test invalid |
+|---|---:|---:|---:|---:|
+| Без hidden (основной) | **0.3897** | **0.3099** | **0.2887** | 0.0000 |
+| hidden 64, fanin 8 | 0.3368 | 0.2280 | 0.2504 | 0.0000 |
+| hidden 64, fanin 16 | 0.3590 | 0.2947 | 0.2706 | 0.0099 |
+
+Оба фиксированных hidden-варианта хуже основного по macro-F1 на `test/cal`,
+хотя остальные проверки (KNP vs NumPy, reset) прошли. Случайное
+co-activation-смешивание теряет часть информации по сравнению с прямым
+доступом головы ко всем 336 нейронам памяти. Поэтому фиксированный hidden
+не включён в основную модель; для обучаемого hidden понадобится отдельный
+target/dopamine-сигнал или staged-обучение.
+
 ## Этап 3 — перенос обучения на память
 
 Оценка сохранена в `stage3_memory_assessment.json` каждого запуска.
@@ -253,7 +285,9 @@ skip-ветки.
 заморозить голову → обучить память → чередовать память/голову → только затем
 совместное обучение.
 
-## Этап 4 — аппаратный аудит
+## Этап 4 — аппаратный аудит и квантизация под AltAI-2
+
+### Нативные float-веса
 
 Артефакт: `hardware_audit.json`.
 
@@ -261,23 +295,65 @@ skip-ветки.
 уникальных модулей веса на нейрон, fan-in <= 512, `potential_leak`,
 `activation_threshold`, int16-потенциалы, отсутствие точных нулевых весов.
 
-Результат: **`passed=false`**, статус `cpu_prototype_not_altai_ready`.
+Результат для нативных весов после KNP CPU STDP:
+**`passed=false`**, статус `cpu_prototype_not_altai_ready`.
 
 Причины:
 
 - KNP CPU resource-STDP выдаёт float-веса, а не целые;
 - у головы до 321–322 уникальных модулей веса на нейрон при лимите 4.
 
-Поэтому `altai_spec.npz` намеренно не экспортировался: по плану (раздел 9)
-это честный нативно обученный CPU-прототип, требующий отдельной аппаратной
-квантизации/калибровки. Остальные проверки (диапазон весов, fan-in, пороги,
-утечки, int16-потенциалы, отсутствие нулевых весов) прошли.
+### Пост-тренировочная квантизация и экспорт `altai_spec.npz`
+
+После обучения выполнена отдельная калибровка этапа 4
+(`export_native_altai.py`) без изменения весов во время KNP-тренировки:
+
+- веса головы квантуются по каждому выходу в целые значения до 96;
+- на выход выбираются не более 4 уникальных модулей веса;
+- пороги головы пересчитываются на `cal` в целых единицах
+  (`[908, 2427, 4540, 4216]`);
+- память уже целочисленная (`±1/±2`, 1608 синапсов);
+- собирается `AltAINetworkSpec` из 2 популяций и 2 проекций:
+  340 нейронов, 2952 синапса;
+- проверяется аппаратный аудит, KNP CPU и NumPy для экспортированного графа.
+
+Результат квантизованного экспорта:
+
+- `altai_spec_audit.json`: **`passed=true`**,
+  `status=altai_hardware_ready`;
+  - `max_abs_weight = 88` (<=255);
+  - `max_unique_weights_per_neuron = 4`;
+  - fan-in: memory 8, head 336 (<=512);
+  - потенциалы int16, `potential_leak`/`activation_threshold` в допустимых
+    диапазонах;
+  - 2 упакованных ядра, помещается в 16 и 256 ядер;
+- `altai_spec.npz` экспортирован;
+- `quantized_verification.json`: KNP CPU exported spec == NumPy spec ==
+  quantized readout на `fit/cal/val/test` — **0 расхождений**;
+- `quantization_report.json`: float-веса `[-0.128, 0.625]` → целые
+  `[-47, 88]`; на выход 4 модуля веса, ошибка квантизации 0.008–0.036.
+
+Качество после квантизации (`quantized_metrics.json`):
+
+| Split | Float native macro-F1 | Quantized export macro-F1 | Quantized class acc |
+|---|---:|---:|---:|
+| cal | 0.3897 | **0.3949** | 0.8414 |
+| val | 0.3099 | **0.3098** | 0.9261 |
+| test | 0.2887 | **0.3055** | 0.8519 |
+
+Квантизация не ухудшила качество: на `test` macro-F1 вырос с 0.2887 до
+0.3055, на `val` остался тем же. Для stage 1 квантизованный экспорт также
+прошёл аудит: test F1 0.3586 против 0.3537 у float-модели.
+
+`run.json`/`verification.json` обновлены полями `altai_export`,
+`altai_spec_exported=true`, `hardware_audit_quantized_passed=true`.
 
 ## Этап 5 — проверка
 
-Артефакты: `verification.json`, `reset_check.json`.
+Артефакты: `verification.json`, `reset_check.json`,
+`quantized_verification.json`, `altai_spec_audit.json`.
 
-- KNP CPU vs эталонный NumPy readout на спайках памяти KNP:
+- KNP CPU vs эталонный NumPy readout на спайках памяти KNP (float-модель):
   - `cal`: 0 расхождений бит из 3342;
   - `val`: 0 из 3341;
   - `test`: 0 из 4531.
@@ -290,12 +366,19 @@ skip-ветки.
   (0 расхождений); без сброса после другого окна наблюдается 1 отличие
   выходного бита на окне 192 отсчёта, что подтверждает наличие carry-состояния
   и необходимость reset на границах.
-- Задержка eval-процесса (включая загрузку KNP и запись выходов):
-  примерно `240–370 мкс/отсчёт`; тактов на прогноз — 1, задержка графа — 2 такта.
-- Экспортированный аппаратный граф не сравнивался, потому что аудит этапа 4 не
-  пройден; эталонный NumPy-граф совпал с KNP CPU побитово.
+- Квантизованный экспорт:
+  - KNP CPU exported graph vs NumPy exported graph: **0 расхождений** на
+    `fit/cal/val/test`;
+  - KNP CPU exported graph vs quantized readout на KNP memory spikes:
+    **0 расхождений**;
+  - задержка exported KNP CPU eval: ~168–180 мкс/отсчёт (процессный замер);
+  - аппаратный аудит: **passed=true**.
+- Задержка float native eval-процесса: примерно `240–375 мкс/отсчёт`; тактов
+  на прогноз — 1, задержка графа — 2 такта.
 - **Физический AltAI: проверка не выполнялась** (`status: not_performed`,
   причина: отсутствует физический AltAI-2/эмулятор в рабочем окружении).
+  Экспортированный `altai_spec.npz` является проверенным кандидатом для
+  дальнейшей загрузки на AltAI-2, но не заменяет физическую проверку.
 
 ## Критерии готовности из плана
 
@@ -307,8 +390,8 @@ skip-ветки.
 | 4 | качество без учителя выше нулевого baseline | выполнено (macro-F1 / F1 на cal/val/test) |
 | 5 | результат повторяется после загрузки весов | выполнено (save/load + eval, reset check) |
 | 6 | PyTorch/NumPy не меняют веса KNP | выполнено (веса меняет только KNP backend; Python только готовит входы/метрики/пороги) |
-| 7 | KNP CPU и экспортированный граф дают одинаковые спайки | частично: KNP CPU == NumPy-референс (0 расхождений); аппаратный экспорт не выпущен из-за этапа 4 |
-| 8 | аппаратные ограничения явно проверены | выполнено, аудит отрицательный и зафиксирован |
+| 7 | KNP CPU и экспортированный граф дают одинаковые спайки | выполнено для квантизованного экспорта: KNP CPU == NumPy spec == quantized readout, 0 расхождений на fit/cal/val/test; для float-модели KNP CPU == NumPy reference, 0 расхождений |
+| 8 | аппаратные ограничения явно проверены | выполнено: native float-аудит отрицательный, аудит квантизованного экспорта `altai_spec.npz` положительный |
 | 9 | указано, проходила ли проверка на физическом AltAI | выполнено: не проводилась |
 | 10 | перегрев по абсолютной температуре — отдельное правило | учтено в постановке; классификатор прогнозирует силу изменения, не заменяет пороговый детектор |
 
@@ -318,15 +401,27 @@ skip-ветки.
 репозитория):
 
 - `runs/knp_native_stage0/` — stage 0 отчёт;
-- `runs/knp_native_classifier_stage1/` — бинарный этап 1;
-- `runs/knp_native_classifier_stage2/` — 4 ordinal-бита, этапы 2–5.
+- `runs/knp_native_classifier_stage1/` — бинарный этап 1 + квантизованный
+  `altai_spec.npz`;
+- `runs/knp_native_classifier_stage2/` — основной 4-битный этап 2–5 +
+  квантизованный `altai_spec.npz`;
+- `runs/knp_native_classifier_stage1_revised_memory/`,
+  `runs/knp_native_classifier_stage2_revised_memory/` — вариант памяти из
+  Revised Carry export;
+- `runs/knp_native_classifier_stage2_direct_skip/` — skip-ветка 176 линий;
+- `runs/knp_native_classifier_stage2_hidden64/`,
+  `runs/knp_native_classifier_stage2_hidden64_f16/` — фиксированный hidden
+  слой 64 нейрона (fanin 8 и 16).
 
 Ключевые файлы каждого прогона: `run.json`, `target_definition.json`,
 `encoder.json`, `class_counts.json`, `teacher_config.json`,
 `knp_initial_weights.npz`, `knp_final_weights.npz`, `weight_history.npz`,
 `train_metrics.json`, `cal_metrics.json`, `val_metrics.json`,
 `test_metrics.json`, `knp_training_log.jsonl`, `reset_check.json`,
-`hardware_audit.json`, `verification.json`, `stage3_memory_assessment.json`.
+`hardware_audit.json`, `verification.json`, `stage3_memory_assessment.json`,
+`altai_spec.npz`, `altai_spec_audit.json`, `quantization_report.json`,
+`quantized_metrics.json`, `quantized_verification.json`, `memory_source.json`,
+`direct_skip.json`, `hidden_source.json`.
 
 ## Код и тесты
 
@@ -337,7 +432,11 @@ skip-ветки.
   fixed-memory, работа с helper, метрики, выбор порогов, stage 0;
 - `packages/knp_forecast/src/run_native_stage0.py` — CLI stage 0;
 - `packages/knp_forecast/src/train_native_classifier.py` — CLI этапов 1–5;
-- `packages/knp_forecast/tests/test_native_classifier.py` — 6 тестов.
+- `packages/knp_forecast/src/export_native_altai.py` — пост-тренировочная
+  квантизация и экспорт `altai_spec.npz`;
+- `packages/knp_forecast/src/verify_exported_graph.py` — проверка
+  экспортированного графа на KNP CPU / NumPy;
+- `packages/knp_forecast/tests/test_native_classifier.py` — тесты.
 
 Запуск только необходимых тестов:
 

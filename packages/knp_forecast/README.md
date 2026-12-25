@@ -84,15 +84,27 @@ packages/knp_forecast/native/build.sh
 .venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
   --stage 2 --output runs/knp_native_classifier_stage2_direct_skip \
   --epochs 5 --skip-fanin 176 --invalid-code-penalty 1.0
+
+# Фиксированный скрытый reservoir-слой (64 нейрона)
+.venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
+  --stage 2 --output runs/knp_native_classifier_stage2_hidden64 \
+  --epochs 5 --hidden-neurons 64 --hidden-fanin 8 --hidden-threshold 2
+
+# Пост-тренировочная квантизация и экспорт под AltAI-2
+.venv-knp/bin/python packages/knp_forecast/src/export_native_altai.py \
+  --run runs/knp_native_classifier_stage2
 ```
 
 Каждый прогон сохраняет `run.json`, `target_definition.json`, `encoder.json`,
 `class_counts.json`, `teacher_config.json`, `knp_initial_weights.npz`,
 `knp_final_weights.npz`, `weight_history.npz`, `train/cal/val_metrics.json`,
 `knp_training_log.jsonl`, `reset_check.json`, `hardware_audit.json`,
-`verification.json` и `stage3_memory_assessment.json`. `altai_spec.npz`
-намеренно не создаётся, пока аппаратный аудит не проходит: нативные веса KNP
-CPU остаются float и требуют отдельной аппаратной калибровки.
+`verification.json`, `stage3_memory_assessment.json` и `hidden_source.json`.
+После отдельной пост-тренировочной квантизации (`export_native_altai.py`)
+создаются `altai_spec.npz`, `altai_spec_audit.json`,
+`quantization_report.json`, `quantized_metrics.json` и
+`quantized_verification.json`. Нативные float-веса KNP CPU остаются
+CPU-прототипом; аппаратный аудит проходит именно квантизованный экспорт.
 
 ## Тесты
 

@@ -167,8 +167,10 @@ struct Config
     std::string backend_path;
     int n_inputs = 0;
     int n_memory = 0;
+    int n_hidden = 0;
     int n_outputs = 0;
     int input_delay = 1;
+    int hidden_delay = 1;
     int plastic_delay = 1;
     int teacher_dopamine_delay = 2;
     int teacher_excitatory_delay = 2;
@@ -177,6 +179,10 @@ struct Config
     bool memory_do_not_save = false;
     bool memory_leak_rev = true;
     bool memory_saturate = true;
+    bool hidden_do_not_save = true;
+    bool hidden_leak_rev = false;
+    bool hidden_saturate = true;
+    int hidden_negative_activation_threshold = 32767;
     int memory_negative_activation_threshold = 32767;
     int head_threshold = 1;
     int head_leak = 0;
@@ -207,8 +213,10 @@ Config parse_config(const std::string &path)
     c.backend_path = cfg_str(cfg, "backend_path");
     c.n_inputs = cfg_int(cfg, "n_inputs");
     c.n_memory = cfg_int(cfg, "n_memory");
+    c.n_hidden = cfg_int(cfg, "n_hidden", 0);
     c.n_outputs = cfg_int(cfg, "n_outputs");
     c.input_delay = cfg_int(cfg, "input_delay", 1);
+    c.hidden_delay = cfg_int(cfg, "hidden_delay", 1);
     c.plastic_delay = cfg_int(cfg, "plastic_delay", 1);
     c.teacher_dopamine_delay = cfg_int(cfg, "teacher_dopamine_delay", c.input_delay + c.plastic_delay);
     c.teacher_excitatory_delay = cfg_int(cfg, "teacher_excitatory_delay", c.teacher_dopamine_delay);
@@ -217,6 +225,11 @@ Config parse_config(const std::string &path)
     c.memory_do_not_save = cfg_int(cfg, "memory_do_not_save", 0) != 0;
     c.memory_leak_rev = cfg_int(cfg, "memory_leak_rev", 1) != 0;
     c.memory_saturate = cfg_int(cfg, "memory_saturate", 1) != 0;
+    c.hidden_do_not_save = cfg_int(cfg, "hidden_do_not_save", 1) != 0;
+    c.hidden_leak_rev = cfg_int(cfg, "hidden_leak_rev", 0) != 0;
+    c.hidden_saturate = cfg_int(cfg, "hidden_saturate", 1) != 0;
+    c.hidden_negative_activation_threshold =
+        cfg_int(cfg, "hidden_negative_activation_threshold", 32767);
     c.memory_negative_activation_threshold =
         cfg_int(cfg, "memory_negative_activation_threshold", 32767);
     c.head_threshold = cfg_int(cfg, "head_threshold", 1);
@@ -240,10 +253,10 @@ Config parse_config(const std::string &path)
     c.write_memory_spikes = cfg_int(cfg, "write_memory_spikes", 0) != 0;
     c.skip_delay = cfg_int(cfg, "skip_delay", 2);
     if (c.skip_delay < 1) throw std::runtime_error("skip_delay must be >= 1");
-    if (c.n_inputs <= 0 || c.n_memory <= 0 || c.n_outputs <= 0)
+    if (c.n_inputs <= 0 || c.n_memory <= 0 || c.n_outputs <= 0 || c.n_hidden < 0)
         throw std::runtime_error("n_inputs, n_memory and n_outputs must be positive");
-    if (c.input_delay < 1 || c.plastic_delay < 1 || c.teacher_dopamine_delay < 1 ||
-        c.teacher_excitatory_delay < 1)
+    if (c.input_delay < 1 || c.hidden_delay < 1 || c.plastic_delay < 1 ||
+        c.teacher_dopamine_delay < 1 || c.teacher_excitatory_delay < 1)
         throw std::runtime_error("all delays must be >= 1");
     if (!(c.w_min < c.w_max)) throw std::runtime_error("w_min must be less than w_max");
     return c;
@@ -258,6 +271,11 @@ struct Workdir
     std::vector<int> i2m_post;
     std::vector<float> i2m_weight;
     int i2m_delay = 1;
+    std::vector<uint16_t> hidden_threshold;
+    std::vector<int16_t> hidden_leak;
+    std::vector<int> m2h_pre;
+    std::vector<int> m2h_post;
+    std::vector<float> m2h_weight;
     std::vector<float> head_d_h;         // optional per-output override
     std::vector<float> teacher_dopa_w;   // optional per-output override
     std::vector<int32_t> head_threshold; // optional per-output override
@@ -302,6 +320,37 @@ Workdir load_workdir(const std::string &dir)
         wd.i2m_post[i] = post32[i];
     }
     wd.i2m_delay = cfg_int(read_config(dir + "/config.txt"), "input_to_memory_delay", cfg.input_delay);
+    if (cfg.n_hidden > 0)
+    {
+        std::vector<int32_t> hthr(cfg.n_hidden, 1);
+        std::vector<int32_t> hleak(cfg.n_hidden, 0);
+        if (std::ifstream(dir + "/hidden_thr.i32").good()) hthr = read_binary<int32_t>(dir + "/hidden_thr.i32");
+        if (std::ifstream(dir + "/hidden_leak.i32").good()) hleak = read_binary<int32_t>(dir + "/hidden_leak.i32");
+        if (static_cast<int>(hthr.size()) != cfg.n_hidden || static_cast<int>(hleak.size()) != cfg.n_hidden)
+            throw std::runtime_error("hidden_thr/hidden_leak size mismatch");
+        wd.hidden_threshold.resize(cfg.n_hidden);
+        wd.hidden_leak.resize(cfg.n_hidden);
+        for (int i = 0; i < cfg.n_hidden; ++i)
+        {
+            wd.hidden_threshold[i] = static_cast<uint16_t>(std::clamp<int32_t>(hthr[i], 1, 65535));
+            wd.hidden_leak[i] = static_cast<int16_t>(std::clamp<int32_t>(hleak[i], -32768, 32767));
+        }
+        std::vector<int32_t> hpre, hpost;
+        if (std::ifstream(dir + "/m2h_pre.i32").good()) hpre = read_binary<int32_t>(dir + "/m2h_pre.i32");
+        if (std::ifstream(dir + "/m2h_post.i32").good()) hpost = read_binary<int32_t>(dir + "/m2h_post.i32");
+        if (std::ifstream(dir + "/m2h_weight.f32").good()) wd.m2h_weight = read_binary<float>(dir + "/m2h_weight.f32");
+        if (hpre.size() != hpost.size() || hpre.size() != wd.m2h_weight.size())
+            throw std::runtime_error("memory->hidden projection arrays have different sizes");
+        wd.m2h_pre.resize(hpre.size());
+        wd.m2h_post.resize(hpost.size());
+        for (size_t i = 0; i < hpre.size(); ++i)
+        {
+            if (hpre[i] < 0 || hpre[i] >= cfg.n_memory || hpost[i] < 0 || hpost[i] >= cfg.n_hidden)
+                throw std::runtime_error("memory->hidden edge index out of range");
+            wd.m2h_pre[i] = hpre[i];
+            wd.m2h_post[i] = hpost[i];
+        }
+    }
     if (std::ifstream(dir + "/head_d_h.f32").good()) wd.head_d_h = read_binary<float>(dir + "/head_d_h.f32");
     if (std::ifstream(dir + "/teacher_dopa_w.f32").good())
         wd.teacher_dopa_w = read_binary<float>(dir + "/teacher_dopa_w.f32");
@@ -355,7 +404,8 @@ struct PassResult
 {
     std::vector<uint8_t> spikes;          // n_samples * n_outputs
     std::vector<uint8_t> memory_spikes;   // n_samples * n_memory
-    std::vector<float> weights;           // n_memory * n_outputs
+    std::vector<uint8_t> hidden_spikes;   // n_samples * n_hidden (if hidden layer enabled)
+    std::vector<float> weights;           // plastic_pre_count * n_outputs
     std::vector<float> skip_weights;      // n_inputs * n_outputs (zero for absent edges)
 };
 
@@ -404,7 +454,8 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     const int n_samples = static_cast<int>(inputs.size());
     if (static_cast<int>(teacher.size()) != n_samples)
         throw std::runtime_error("input/teacher sample count mismatch");
-    if (static_cast<int>(weights_in.size()) != cfg.n_memory * cfg.n_outputs)
+    const int plastic_pre_count = cfg.n_hidden > 0 ? cfg.n_hidden : cfg.n_memory;
+    if (static_cast<int>(weights_in.size()) != plastic_pre_count * cfg.n_outputs)
         throw std::runtime_error("plastic weight matrix size mismatch");
     for (const auto &row : inputs)
         for (int idx : row)
@@ -413,7 +464,7 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
         if (static_cast<int>(row.size()) != cfg.n_outputs)
             throw std::runtime_error("teacher bit count mismatch");
 
-    const core::UID mem_uid, head_uid, i2m_uid, plastic_uid, skip_uid;
+    const core::UID mem_uid, hidden_uid, head_uid, i2m_uid, m2h_uid, plastic_uid, skip_uid;
     const core::UID teacher_dop_uid, teacher_exc_uid;
     const core::UID input_ch_uid, output_ch_uid;
 
@@ -441,6 +492,45 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
             return p;
         },
         static_cast<size_t>(cfg.n_memory));
+
+    const bool has_hidden = cfg.n_hidden > 0;
+    core::Population<MemNeuron> hidden_population(
+        hidden_uid,
+        [&](size_t)
+        {
+            MemParams p = mem_default;
+            if (has_hidden)
+            {
+                p.activation_threshold_ = wd.hidden_threshold[0];
+                p.potential_leak_ = wd.hidden_leak[0];
+            }
+            p.do_not_save_ = cfg.hidden_do_not_save;
+            p.leak_rev_ = cfg.hidden_leak_rev;
+            p.saturate_ = cfg.hidden_saturate;
+            p.negative_activation_threshold_ = static_cast<uint16_t>(
+                std::clamp(cfg.hidden_negative_activation_threshold, 1, 32767));
+            return p;
+        },
+        static_cast<size_t>(cfg.n_hidden));
+    // Replace per-index hidden parameters after construction via generator below.
+    if (has_hidden)
+    {
+        hidden_population = core::Population<MemNeuron>(
+            hidden_uid,
+            [&](size_t idx)
+            {
+                MemParams p = mem_default;
+                p.activation_threshold_ = wd.hidden_threshold[idx];
+                p.potential_leak_ = wd.hidden_leak[idx];
+                p.do_not_save_ = cfg.hidden_do_not_save;
+                p.leak_rev_ = cfg.hidden_leak_rev;
+                p.saturate_ = cfg.hidden_saturate;
+                p.negative_activation_threshold_ = static_cast<uint16_t>(
+                    std::clamp(cfg.hidden_negative_activation_threshold, 1, 32767));
+                return p;
+            },
+            static_cast<size_t>(cfg.n_hidden));
+    }
 
     HeadParams head_default;
     head_default.activation_threshold_ = static_cast<uint16_t>(std::clamp(cfg.head_threshold, 1, 65535));
@@ -499,6 +589,19 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
         },
         wd.i2m_pre.size());
 
+    DeltaParams m2h_params;
+    m2h_params.output_type_ = synapse_traits::OutputType::EXCITATORY;
+    m2h_params.delay_ = static_cast<uint32_t>(cfg.hidden_delay);
+    core::Projection<DeltaSynapse> m2h(
+        m2h_uid, mem_uid, hidden_uid,
+        [&](size_t idx) -> std::optional<core::Projection<DeltaSynapse>::Synapse>
+        {
+            DeltaParams p = m2h_params;
+            p.weight_ = wd.m2h_weight[idx];
+            return std::make_tuple(p, wd.m2h_pre[idx], wd.m2h_post[idx]);
+        },
+        has_hidden ? wd.m2h_pre.size() : 0);
+
     PlasticParams plastic_params;
     plastic_params.output_type_ = synapse_traits::OutputType::EXCITATORY;
     plastic_params.delay_ = static_cast<uint32_t>(cfg.plastic_delay);
@@ -509,9 +612,10 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     plastic_params.rule_.last_spike_step_ = 0;
     plastic_params.rule_.had_hebbian_update_ = false;
     plastic_params.rule_.has_contributed_ = false;
-    const size_t n_plastic = static_cast<size_t>(cfg.n_memory) * cfg.n_outputs;
+    const size_t n_plastic = static_cast<size_t>(plastic_pre_count) * cfg.n_outputs;
+    const core::UID plastic_pre_uid = has_hidden ? hidden_uid : mem_uid;
     core::Projection<PlasticSynapse> plastic(
-        plastic_uid, mem_uid, head_uid,
+        plastic_uid, plastic_pre_uid, head_uid,
         [&](size_t idx) -> std::optional<core::Projection<PlasticSynapse>::Synapse>
         {
             PlasticParams p = plastic_params;
@@ -602,6 +706,11 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
 
     framework::Network net;
     net.add_population(std::move(memory));
+    if (has_hidden)
+    {
+        net.add_population(std::move(hidden_population));
+        net.add_projection(std::move(m2h));
+    }
     net.add_population(std::move(head));
     net.add_projection(std::move(i2m));
     net.add_projection(std::move(plastic));
@@ -619,6 +728,7 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     // unordered-bucket collision bug for output channels as for input channels.
     model.add_output_channel(output_ch_uid, head_uid);
     model.add_output_channel(output_ch_uid, mem_uid);
+    if (has_hidden) model.add_output_channel(output_ch_uid, hidden_uid);
 
     framework::ModelLoader::InputChannelMap channel_map;
     channel_map.emplace(
@@ -656,8 +766,20 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     PassResult result;
     result.spikes.assign(static_cast<size_t>(n_samples) * cfg.n_outputs, 0);
     result.memory_spikes.assign(static_cast<size_t>(n_samples) * cfg.n_memory, 0);
+    result.hidden_spikes.assign(static_cast<size_t>(n_samples) * cfg.n_hidden, 0);
     for (const auto &message : messages)
     {
+        if (has_hidden && message.header_.sender_uid_ == hidden_uid)
+        {
+            const long sample = static_cast<long>(message.header_.send_time_) - (wd.i2m_delay + cfg.hidden_delay);
+            if (sample < 0 || sample >= n_samples) continue;
+            for (const auto neuron : message.neuron_indexes_)
+            {
+                if (neuron >= static_cast<size_t>(cfg.n_hidden)) continue;
+                result.hidden_spikes[static_cast<size_t>(sample) * cfg.n_hidden + neuron] = 1;
+            }
+            continue;
+        }
         if (message.header_.sender_uid_ == mem_uid)
         {
             const long sample = static_cast<long>(message.header_.send_time_) - wd.i2m_delay;
@@ -678,7 +800,7 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
             result.spikes[static_cast<size_t>(sample) * cfg.n_outputs + neuron] = 1;
         }
     }
-    result.weights = extract_dense_weights(*backend, plastic_uid, cfg.n_memory, cfg.n_outputs);
+    result.weights = extract_dense_weights(*backend, plastic_uid, plastic_pre_count, cfg.n_outputs);
     result.skip_weights.assign(static_cast<size_t>(cfg.n_inputs) * cfg.n_outputs, 0.0F);
     if (has_skip)
         result.skip_weights = extract_dense_weights(*backend, skip_uid, cfg.n_inputs, cfg.n_outputs);
@@ -880,7 +1002,8 @@ int main(int argc, char **argv)
         {
             if (argc < 7) throw std::runtime_error("train-epoch needs workdir, weights_in, events, weights_out, spikes_out");
             const Workdir wd = load_workdir(argv[2]);
-            const auto weights = read_weights(argv[3], wd.cfg.n_memory, wd.cfg.n_outputs);
+            const int plastic_pre = wd.cfg.n_hidden > 0 ? wd.cfg.n_hidden : wd.cfg.n_memory;
+            const auto weights = read_weights(argv[3], plastic_pre, wd.cfg.n_outputs);
             const auto skip_weights = read_skip_weights_for(argv[3], wd);
             const auto events = read_events(argv[4], wd.cfg.n_outputs);
             const bool teacher_enabled = argc > 7 ? std::stoi(argv[7]) != 0 : true;
@@ -892,13 +1015,15 @@ int main(int argc, char **argv)
             write_binary(std::string(argv[5]) + ".skip.f32", result.skip_weights);
             write_spikes(argv[6], result.spikes);
             if (wd.cfg.write_memory_spikes) write_spikes(std::string(argv[6]) + ".mem.u8", result.memory_spikes);
+            if (wd.cfg.n_hidden > 0) write_spikes(std::string(argv[6]) + ".hidden.u8", result.hidden_spikes);
             return 0;
         }
         if (mode == "eval")
         {
             if (argc < 6) throw std::runtime_error("eval needs workdir, weights_in, events, spikes_out");
             const Workdir wd = load_workdir(argv[2]);
-            const auto weights = read_weights(argv[3], wd.cfg.n_memory, wd.cfg.n_outputs);
+            const int plastic_pre = wd.cfg.n_hidden > 0 ? wd.cfg.n_hidden : wd.cfg.n_memory;
+            const auto weights = read_weights(argv[3], plastic_pre, wd.cfg.n_outputs);
             const auto skip_weights = read_skip_weights_for(argv[3], wd);
             const auto events = read_events(argv[4], wd.cfg.n_outputs);
             const auto empty_teacher = std::vector<std::vector<uint8_t>>(events.input_spikes.size(),
@@ -937,6 +1062,11 @@ int main(int argc, char **argv)
                         write_spikes(std::string(argv[7]) + ".mem.u8", prefix_result.memory_spikes);
                         write_spikes(std::string(argv[5]) + ".mem.u8", target_result.memory_spikes);
                     }
+                    if (wd.cfg.n_hidden > 0)
+                    {
+                        write_spikes(std::string(argv[7]) + ".hidden.u8", prefix_result.hidden_spikes);
+                        write_spikes(std::string(argv[5]) + ".hidden.u8", target_result.hidden_spikes);
+                    }
                 }
             }
             else
@@ -946,6 +1076,8 @@ int main(int argc, char **argv)
                 write_spikes(argv[5], result.spikes);
                 if (wd.cfg.write_memory_spikes)
                     write_spikes(std::string(argv[5]) + ".mem.u8", result.memory_spikes);
+                if (wd.cfg.n_hidden > 0)
+                    write_spikes(std::string(argv[5]) + ".hidden.u8", result.hidden_spikes);
             }
             return 0;
         }
