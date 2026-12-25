@@ -199,6 +199,7 @@ class AltAILIFLayer(nn.Module):
         max_weight_mag: int = ah.ALTAI_MAX_WEIGHT_MAG,
         apply_delay_shift: bool = False,
         pre_idle_ticks: int = 0,
+        recurrent: bool = False,
     ) -> None:
         super().__init__()
         if delay < 1:
@@ -222,6 +223,9 @@ class AltAILIFLayer(nn.Module):
         self.max_weight_mag = int(max_weight_mag)
         self.apply_delay_shift = bool(apply_delay_shift)
         self.pre_idle_ticks = int(pre_idle_ticks)
+        self.recurrent = recurrent
+        if recurrent and (do_not_save or in_features <= out_features):
+            raise ValueError("Recurrent layers require state and external input columns")
 
         if connectivity_mask is not None:
             m = torch.as_tensor(connectivity_mask, dtype=torch.bool)
@@ -354,10 +358,20 @@ class AltAILIFLayer(nn.Module):
         x_eff = self._apply_step_delay(x_seq)
         w_eff, leak_eff, thr_eff = self.effective_params()
 
+        # Joint quantization covers external inputs and one-tick feedback.
+        # Carry both post-reset potential and the last spike across chunks.
+        feedback = prev = None
+        if self.recurrent:
+            w_eff, feedback = w_eff.split([x_eff.shape[-1], self.out_features], dim=1)
+            if state is None:
+                prev = x_eff.new_zeros((bsz, self.out_features))
+            else:
+                state, prev = state.to(x_eff).split(self.out_features, dim=1)
+
         # Точный детерминированный int64-проход в eval() при квантованных весах
         exact_int_eval = (not self.training) and self.quantize_weights and (precomputed_drive is None)
         if exact_int_eval:
-            return self._forward_exact_int(x_eff, state, w_eff, leak_eff, thr_eff)
+            return self._forward_exact_int(x_eff, state, w_eff, leak_eff, thr_eff, feedback, prev)
 
         drive = torch.matmul(x_eff, w_eff.T)
         if precomputed_drive is not None:
@@ -412,12 +426,19 @@ class AltAILIFLayer(nn.Module):
         max_abs_t = torch.zeros((), device=x_eff.device, dtype=x_eff.dtype)
 
         for _ in range(self.pre_idle_ticks if state is None else 0):
+            if feedback is not None:
+                p = p + prev @ feedback.T
             p = p + (leak_v * torch.where(p < 0, -1.0, 1.0) if self.leak_rev else leak_v)
             sp0 = (p >= thr_v).to(p.dtype)
             p = self._step_reset_float(p, sp0, thr_v, neg_thr)
 
+            if feedback is not None:
+                prev = sp0
+
         for t in range(t_len):
             p = p + drive[:, t, :]
+            if feedback is not None:
+                p = p + prev @ feedback.T
             max_abs_t = torch.maximum(max_abs_t, p.abs().max())
             with torch.no_grad():
                 min_pot_t = torch.minimum(min_pot_t, p.min())
@@ -430,6 +451,10 @@ class AltAILIFLayer(nn.Module):
                 max_pot_t = torch.maximum(max_pot_t, p.max())
 
             sp = SurrogateSpike.apply(p - thr_v, self.surrogate_k)
+            if feedback is not None:
+                # Integer-scale feedback can amplify surrogate gradients across
+                # many ticks. Keep gradients to feedback weights and membrane.
+                prev = sp.detach() if self.quantize_weights else sp
             sp_list.append(sp)
             # Отцепляем градиент в ветке сброса (detach_reset), иначе матрица Якоби
             # d(p*(1-sp))/dp = -p*d(sp)/dp взрывается по T шагам BPTT в целочисленном масштабе.
@@ -438,6 +463,8 @@ class AltAILIFLayer(nn.Module):
         spikes_seq = torch.stack(sp_list, dim=1)
         min_pot = float(min_pot_t.item())
         max_pot = float(max_pot_t.item())
+        if feedback is not None:
+            p = torch.cat((p, prev.to(p)), dim=1)
         return spikes_seq, p, {
             "min_potential": min_pot,
             "max_potential": max_pot,
@@ -454,15 +481,22 @@ class AltAILIFLayer(nn.Module):
         w_eff: torch.Tensor,
         leak_eff: torch.Tensor,
         thr_eff: torch.Tensor,
+        feedback: torch.Tensor | None,
+        prev: torch.Tensor | None,
     ) -> tuple[torch.Tensor, torch.Tensor, dict[str, Any]]:
         """Точный int64-проход, побитово совпадающий с simulate_altai_network в NumPy и KNP."""
         bsz, t_len, _ = x_eff.shape
+        if feedback is not None:
+            feedback = feedback.double()
+            prev = prev.double()
         x_i = torch.round(x_eff).to(torch.int64)
         w_i = torch.round(w_eff).to(torch.int64)
         leak_i = torch.round(leak_eff).to(torch.int64)
         thr_i = torch.round(thr_eff).to(torch.int64)
 
-        if x_i.is_cuda:
+        # Binary spikes and 8-bit weights have exactly representable sums in float64.
+        # Use BLAS for long CPU streams as well as CUDA.
+        if x_i.is_cuda or (t_len >= 1024 and x_i.abs().max() <= 1 and w_i.abs().max() <= 255):
             drive_i = torch.round(torch.matmul(x_i.double(), w_i.double().T)).to(torch.int64)
         else:
             drive_i = torch.matmul(x_i, w_i.T)
@@ -504,21 +538,32 @@ class AltAILIFLayer(nn.Module):
         min_pot = 0
         max_pot = 0
         for _ in range(self.pre_idle_ticks if state is None else 0):
+            if feedback is not None:
+                p = p + (prev @ feedback.T).long()
             p = p + (leak_v * torch.where(p < 0, -1, 1) if self.leak_rev else leak_v)
             min_pot = min(min_pot, int(p.min().item()))
             max_pot = max(max_pot, int(p.max().item()))
-            p = self._step_reset_int(p, p >= thr_v, thr_v)
+            sp_idle = p >= thr_v
+            p = self._step_reset_int(p, sp_idle, thr_v)
+            if feedback is not None:
+                prev = sp_idle.double()
 
         for t in range(t_len):
             p = p + drive_i[:, t, :]
+            if feedback is not None:
+                p = p + (prev @ feedback.T).long()
             min_pot = min(min_pot, int(p.min().item()))
             max_pot = max(max_pot, int(p.max().item()))
             p = p + (leak_v * torch.where(p < 0, -1, 1) if self.leak_rev else leak_v)
             min_pot = min(min_pot, int(p.min().item()))
             max_pot = max(max_pot, int(p.max().item()))
             sp = p >= thr_v
+            if feedback is not None:
+                prev = sp.double()
             out_sp[:, t, :] = sp.to(x_eff.dtype)
             p = self._step_reset_int(p, sp, thr_v)
+        if feedback is not None:
+            p = torch.cat((p, prev.to(p)), dim=1)
         return out_sp, p.to(x_eff.dtype), {
             "min_potential": min_pot,
             "max_potential": max_pot,
@@ -531,6 +576,8 @@ def altai_layers_from_spec(spec: ah.AltAINetworkSpec) -> dict[str, Any]:
     """Загружает AltAINetworkSpec (1 или 2 слоя AltAILIF) в модули AltAILIFLayer для проверки эквивалентности."""
     if len(spec.populations) == 1:
         pop = spec.populations[0]
+        if any(pr.src_pop != "input" for pr in spec.projections):
+            raise ValueError("Single-layer feedback is unsupported")
         w_mat = np.zeros((pop.n_neurons, spec.n_inputs), dtype=np.float32)
         mask = np.zeros((pop.n_neurons, spec.n_inputs), dtype=np.bool_)
         for pr in spec.projections:
@@ -566,15 +613,34 @@ def altai_layers_from_spec(spec: ah.AltAINetworkSpec) -> dict[str, Any]:
         in_to_out = [pr for pr in spec.projections if pr.dst_pop == out_pop.name and pr.src_pop == "input"]
         h_to_out_list = [pr for pr in spec.projections if pr.dst_pop == out_pop.name and pr.src_pop == hidden_pop.name]
 
-        w_h = np.zeros((hidden_pop.n_neurons, spec.n_inputs), dtype=np.float32)
-        m_h = np.zeros((hidden_pop.n_neurons, spec.n_inputs), dtype=np.bool_)
+        output_feedback = [pr for pr in spec.projections if pr.src_pop == out_pop.name and pr.dst_pop == out_pop.name]
+        beta = None
+        if output_feedback:
+            ah.validate_output_adaptation(spec)
+            beta = np.zeros(out_pop.n_neurons, dtype=np.int64)
+            for pr in output_feedback:
+                if pr.delay != 1 or np.any(pr.pre != pr.post) or np.any(pr.weight >= 0):
+                    raise ValueError("Output feedback must be inhibitory diagonal with delay 1")
+                np.add.at(beta, pr.post, -pr.weight.astype(np.int64))
+
+        feedback = [pr for pr in spec.projections if pr.src_pop == hidden_pop.name and pr.dst_pop == hidden_pop.name]
+        if any(pr.delay != 1 for pr in feedback):
+            raise ValueError("Hidden feedback delay must be 1")
+        hidden_inputs = spec.n_inputs + (hidden_pop.n_neurons if feedback else 0)
+        w_h = np.zeros((hidden_pop.n_neurons, hidden_inputs), dtype=np.float32)
+        m_h = np.zeros((hidden_pop.n_neurons, hidden_inputs), dtype=np.bool_)
         for pr in in_to_h_list:
             w_h[pr.post, pr.pre] = pr.weight.astype(np.float32)
             m_h[pr.post, pr.pre] = True
 
+        for pr in feedback:
+            w_h[pr.post, spec.n_inputs + pr.pre] = pr.weight.astype(np.float32)
+            m_h[pr.post, spec.n_inputs + pr.pre] = True
+
         h_delay = in_to_h_list[0].delay if in_to_h_list else 1
         h_layer = AltAILIFLayer(
-            in_features=spec.n_inputs,
+            in_features=hidden_inputs,
+            recurrent=bool(feedback),
             out_features=hidden_pop.n_neurons,
             threshold=torch.from_numpy(hidden_pop.activation_threshold.astype(np.float32)),
             leak_rev=hidden_pop.leak_rev,
@@ -623,26 +689,98 @@ def altai_layers_from_spec(spec: ah.AltAINetworkSpec) -> dict[str, Any]:
             o_layer.weight.copy_(torch.from_numpy(w_o))
             o_layer.bias.copy_(torch.from_numpy(out_pop.potential_leak.astype(np.float32)))
         o_layer.eval()
-        return {"kind": "two_layer", "hidden": h_layer, "output": o_layer}
+        bundle = {"kind": "two_layer", "hidden": h_layer, "output": o_layer}
+        if beta is not None:
+            bundle["output_feedback"] = torch.from_numpy(beta)
+        return bundle
 
     raise ValueError(f"Неподдерживаемое число популяций в AltAINetworkSpec: {len(spec.populations)}")
 
 
 @torch.no_grad()
-def forward_altai_layers(layers_bundle: dict[str, Any], input_spikes: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-    """Выполняет инференс загруженной AltAI-модели на NumPy-массиве входных спайков (T, in)."""
-    x = torch.from_numpy(np.asarray(input_spikes, dtype=np.float32)).unsqueeze(0)
-    if layers_bundle["kind"] == "single":
-        sp, _, stats = layers_bundle["output"](x)
-        return sp.squeeze(0).cpu().numpy().astype(np.bool_), stats
+def forward_altai_layers(
+    layers_bundle: dict[str, Any],
+    input_spikes: np.ndarray,
+    *,
+    chunk_size: int | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Выполняет инференс загруженной AltAI-модели на NumPy-массиве входных спайков (T, in).
 
-    h_sp, _, h_stats = layers_bundle["hidden"](x)
-    o_in = torch.cat([x, h_sp], dim=-1)
-    o_sp, _, o_stats = layers_bundle["output"](o_in)
-    return o_sp.squeeze(0).cpu().numpy().astype(np.bool_), {
-        "min_potential": min(h_stats["min_potential"], o_stats["min_potential"]),
-        "max_potential": max(h_stats["max_potential"], o_stats["max_potential"]),
-        "within_16bit_potential": h_stats["within_16bit_potential"] and o_stats["within_16bit_potential"],
+    При задании chunk_size длинная непрерывная последовательность обрабатывается по частям
+    с сохранением скрытого мембранного потенциала между соседними частями.
+    """
+    x = torch.from_numpy(np.asarray(input_spikes, dtype=np.float32)).unsqueeze(0)
+    t_len = x.shape[1]
+    if chunk_size is None or chunk_size >= t_len:
+        chunks = [x]
+    else:
+        if chunk_size < 1:
+            raise ValueError("chunk_size должен быть >= 1")
+        chunks = list(x.split(int(chunk_size), dim=1))
+
+    if layers_bundle["kind"] == "single":
+        sp_parts = []
+        min_pot = 0
+        max_pot = 0
+        within = True
+        for chunk in chunks:
+            sp, _, stats = layers_bundle["output"](chunk)
+            sp_parts.append(sp.squeeze(0).cpu().numpy().astype(np.bool_))
+            min_pot = min(min_pot, int(stats["min_potential"]))
+            max_pot = max(max_pot, int(stats["max_potential"]))
+            within = within and bool(stats["within_16bit_potential"])
+        return np.concatenate(sp_parts, axis=0), {
+            "min_potential": min_pot,
+            "max_potential": max_pot,
+            "within_16bit_potential": within,
+        }
+
+    sp_parts = []
+    min_pot = 0
+    max_pot = 0
+    within = True
+    h_state: torch.Tensor | None = None
+    output_prev: torch.Tensor | None = None
+    for chunk in chunks:
+        h_sp, h_state, h_stats = layers_bundle["hidden"](chunk, state=h_state)
+        o_in = torch.cat([chunk, h_sp], dim=-1)
+        beta = layers_bundle.get("output_feedback")
+        if beta is None:
+            o_sp, _, o_stats = layers_bundle["output"](o_in)
+        else:
+            layer = layers_bundle["output"]
+            w, leak, threshold = layer.effective_params()
+            # Binary inputs and 8-bit weights sum exactly in float64.
+            drive = (o_in.round().double() @ w.round().double().T).long()
+            leak = torch.round(leak).to(torch.int64)
+            threshold = torch.round(threshold).to(torch.int64)
+            if output_prev is None:
+                output_prev = torch.zeros((o_in.shape[0], layer.out_features), dtype=torch.int64)
+            parts = []
+            lo = hi = 0
+            if not sp_parts:
+                # The output also receives its leak on the two idle ticks.
+                idle = leak + layer.potential_reset_value
+                lo = min(0, layer.potential_reset_value, int(idle.min()))
+                hi = max(0, layer.potential_reset_value, int(idle.max()))
+            for t in range(o_in.shape[1]):
+                p_pre = drive[:, t, :] + layer.potential_reset_value - output_prev * beta
+                p_leak = p_pre + leak
+                lo = min(lo, int(p_pre.min()), int(p_leak.min()))
+                hi = max(hi, int(p_pre.max()), int(p_leak.max()))
+                output_prev = (p_leak >= threshold).to(torch.int64)
+                parts.append(output_prev)
+            o_sp = torch.stack(parts, dim=1)
+            o_stats = {"min_potential": lo, "max_potential": hi,
+                       "within_16bit_potential": lo >= ah.ALTAI_POTENTIAL_MIN and hi <= ah.ALTAI_POTENTIAL_MAX}
+        sp_parts.append(o_sp.squeeze(0).cpu().numpy().astype(np.bool_))
+        min_pot = min(min_pot, int(h_stats["min_potential"]), int(o_stats["min_potential"]))
+        max_pot = max(max_pot, int(h_stats["max_potential"]), int(o_stats["max_potential"]))
+        within = within and bool(h_stats["within_16bit_potential"]) and bool(o_stats["within_16bit_potential"])
+    return np.concatenate(sp_parts, axis=0), {
+        "min_potential": min_pot,
+        "max_potential": max_pot,
+        "within_16bit_potential": within,
     }
 
 
@@ -714,14 +852,19 @@ def export_to_altai_spec(
             do_not_save=hidden_layer.do_not_save,
         )
 
-        phi, pho = np.nonzero(wh_np)
+        recurrent = hidden_layer.recurrent
+        expected_inputs = n_inputs + (hidden_layer.out_features if recurrent else 0)
+        if wh_np.shape[0] != expected_inputs:
+            raise ValueError("Hidden weight dimensions do not match recurrent configuration")
+        w_input_h = wh_np[:n_inputs]
+        phi, pho = np.nonzero(w_input_h)
         proj_in_h = ah.AltAIProjectionSpec(
             name=f"input_to_{hidden_pop_name}",
             src_pop="input",
             dst_pop=hidden_pop_name,
             pre=phi.astype(np.int32),
             post=pho.astype(np.int32),
-            weight=wh_np[phi, pho].astype(np.int32),
+            weight=w_input_h[phi, pho].astype(np.int32),
             delay=hidden_layer.delay,
         )
 
@@ -729,6 +872,15 @@ def export_to_altai_spec(
         w_in_o = wo_np[:n_inputs]
         w_h_o = wo_np[n_inputs:]
         projections = [proj_in_h]
+        if recurrent:
+            w_feedback = wh_np[n_inputs:]
+            pre, post = np.nonzero(w_feedback)
+            projections.append(ah.AltAIProjectionSpec(
+                name=f"{hidden_pop_name}_to_{hidden_pop_name}",
+                src_pop=hidden_pop_name, dst_pop=hidden_pop_name,
+                pre=pre.astype(np.int32), post=post.astype(np.int32),
+                weight=w_feedback[pre, post].astype(np.int32), delay=1,
+            ))
 
         pio, poo = np.nonzero(w_in_o)
         if pio.size:

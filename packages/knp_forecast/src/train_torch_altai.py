@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ import torch.nn.functional as F
 
 import altai_hardware as ah
 import forecast_metrics as fm
+import pure84
 from forecast_data import encode_split, fit_val_rows, load_split, rows_as_segment
 from hybrid_model import (
     HybridAltAINetV2,
@@ -79,6 +81,7 @@ def _build_pure_masks(
     code: DeltaOutputCode,
     fit_deltas: np.ndarray,
     n_hidden_per_metric: int = 4,
+    fan_in: int = 510,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Маски связности (n_hidden, n_in) и (n_outputs, n_in + n_hidden) с жёсткой гарантией fan-in <= 510."""
     m_count = len(encoder.codes)
@@ -88,8 +91,7 @@ def _build_pure_masks(
 
     mask_h = np.zeros((n_hidden, encoder.n_inputs), dtype=np.bool_)
     h_metric = np.zeros(n_hidden, dtype=np.int32)
-    h_roles = np.zeros(n_hidden, dtype=np.int32)  # 0:+own, 1:-own, 2..:global_deltas
-    global_deltas_mask = is_delta
+    h_roles = np.zeros(n_hidden, dtype=np.int32)  # pairs of local +/- neurons
 
     for m in range(m_count):
         own_m = (in_metric == m) & is_delta  # Только инвариантные к сдвигу дельты (без DC-уровней, 1 ядро Алтай-2)
@@ -115,7 +117,7 @@ def _build_pure_masks(
         own_lk = h_metric == jm
         row_in = np.zeros(encoder.n_inputs, dtype=np.bool_)
         row_in[own_in] = True
-        budget = 510 - int(row_in.sum()) - int(own_lk.sum())
+        budget = fan_in - int(row_in.sum()) - int(own_lk.sum())
         for d_i in delta_priority:
             if not row_in[d_i]:
                 if budget <= 0:
@@ -137,15 +139,52 @@ class PureAltAINetV2(nn.Module):
         code: DeltaOutputCode,
         fit_deltas: np.ndarray,
         n_hidden_per_metric: int = 4,
+        grouped: bool = False,
+        direct: bool = False,
+        recurrent: bool = False,
+        selected_peers: np.ndarray | None = None,
     ) -> None:
         super().__init__()
         self.n_inputs = encoder.n_inputs
         self.n_hidden_per_metric = int(n_hidden_per_metric)
-        mask_h, mask_o, h_meta = _build_pure_masks(encoder, code, fit_deltas, n_hidden_per_metric)
+        # Reserve the same 48 slots in the control so direct inputs match exactly.
+        if direct or not grouped:
+            mask_h, mask_o, h_meta = _build_pure_masks(
+                encoder, code, fit_deltas, n_hidden_per_metric, fan_in=462 if direct else 510
+            )
+        if grouped:
+            mask_h, grouped_output, h_meta = pure84.grouped_masks(encoder, code)
+            if direct:
+                grouped_output[:, :encoder.n_inputs] = mask_o[:, :encoder.n_inputs]
+            mask_o = grouped_output
+        if selected_peers is not None:
+            in_metric, is_delta, _ = _metric_input_info(encoder)
+            own = in_metric[None, :] == code.metric_of_output()[:, None]
+            if (grouped or direct or recurrent or n_hidden_per_metric != 4
+                    or selected_peers.shape != own.shape or selected_peers.dtype != np.bool_
+                    or np.any(selected_peers & (own | ~is_delta))):
+                raise ValueError("Expected external delta channels for the four-neuron Pure v2 model")
+            mask_o[:, :self.n_inputs] = own | selected_peers
+            if np.any(mask_o.sum(axis=1) > 510):
+                raise ValueError("Selected channels exceed the output fan-in limit")
         n_hidden = mask_h.shape[0]
+        if n_hidden_per_metric == 6:
+            if grouped or direct or recurrent:
+                raise ValueError("Six local neurons require the original Pure v2 connectivity")
+            # Refuse to sacrifice a direct connection to make room for the new pair.
+            _, original, _ = _build_pure_masks(encoder, code, fit_deltas, 4)
+            if not np.array_equal(mask_o[:, :original.shape[1]], original):
+                raise ValueError("Adding the third pair would displace existing direct inputs")
+        if recurrent:
+            if grouped or n_hidden_per_metric != 4:
+                raise ValueError("Feedback requires four local neurons per metric")
+            local = np.equal.outer(h_meta[0], h_meta[0])
+            np.fill_diagonal(local, False)
+            mask_h = np.hstack((mask_h, local))
 
         self.leaky = AltAILIFLayer(
-            in_features=self.n_inputs,
+            in_features=mask_h.shape[1],
+            recurrent=recurrent,
             out_features=n_hidden,
             threshold=1.0,
             leak_rev=True,
@@ -187,25 +226,29 @@ class PureAltAINetV2(nn.Module):
         self.register_buffer("own_mask_o", torch.from_numpy(own_mat.astype(np.float32)))
         self.register_buffer("peer_mask_o", torch.from_numpy(peer_mat.astype(np.float32)))
 
-        # Тёплая инициализация 4 временных шкал накопительного слоя leaky (+быстрая/-быстрая/+медленная/-медленная)
+        # Each pair starts at the same time scale, with opposite input polarities.
         with torch.no_grad():
             self.leaky.weight.zero_()
-            for idx_h in range(n_hidden):
+            input_weights = self.leaky.weight[:, :self.n_inputs]
+            if recurrent:
+                signs = np.where(h_roles % 2 == 0, 1, -1)
+                initial = 0.08 * np.outer(signs, signs) * local
+                self.leaky.weight[:, self.n_inputs:].copy_(torch.from_numpy(initial))
+            for idx_h in range(n_hidden_per_metric * len(encoder.codes)):
                 jm = int(h_metric[idx_h])
                 role = int(h_roles[idx_h])
                 up_i = (in_metric == jm) & (delta_sign == 1)
                 dn_i = (in_metric == jm) & (delta_sign == -1)
-                if role in (0, 2):
-                    self.leaky.weight[idx_h, up_i] = 0.45
-                    self.leaky.weight[idx_h, dn_i] = -0.30
-                    self.leaky.bias[idx_h] = -0.25 if role == 0 else -0.10
-                    self.leaky.threshold[idx_h] = 0.85 if role == 0 else 1.45
-                else:
-                    self.leaky.weight[idx_h, dn_i] = 0.45
-                    self.leaky.weight[idx_h, up_i] = -0.30
-                    self.leaky.bias[idx_h] = -0.25 if role == 1 else -0.10
-                    self.leaky.threshold[idx_h] = 0.85 if role == 1 else 1.45
+                if role % 2:
+                    up_i, dn_i = dn_i, up_i
+                input_weights[idx_h, up_i] = 0.45
+                input_weights[idx_h, dn_i] = -0.30
+                scale = min(role // 2, 2)
+                self.leaky.bias[idx_h] = (-0.25, -0.10, -0.05)[scale]
+                self.leaky.threshold[idx_h] = (0.85, 1.45, 2.0)[scale]
 
+            if grouped:
+                pure84.init_groups(self.leaky, encoder)
             self.output.weight.zero_()
             self.output.bias.fill_(0.0)
 
@@ -232,8 +275,10 @@ class PureAltAINetV2(nn.Module):
             self.output.weight.clamp_(-4.0, 4.0)
             self.output.bias.clamp_(-12.0, 4.0)
 
-    def forward(self, x_seq: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
-        h_sp, _, h_st = self.leaky(x_seq)
+    def forward(
+        self, x_seq: torch.Tensor, state: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        h_sp, final_state, h_st = self.leaky(x_seq, state=state)
         o_in = torch.cat([x_seq, h_sp], dim=-1)
         w_o, b_o, t_o = self.output.effective_params()
         aux_logits = torch.matmul(o_in, w_o.T) + b_o.view(1, 1, -1) - t_o.view(1, 1, -1)
@@ -255,6 +300,7 @@ class PureAltAINetV2(nn.Module):
             "within_16bit_potential": h_st["within_16bit_potential"] and o_st["within_16bit_potential"],
             "max_abs_membrane": max(h_st["max_abs_membrane"], o_st["max_abs_membrane"]),
             "max_abs_tensor": comb_t,
+            "final_state": final_state.detach(),
         }
         return o_sp, pred, aux_logits, stats
 
@@ -340,9 +386,12 @@ class EndToEndHybridV2(nn.Module):
         *,
         n_input_metrics: int | None = None,
         level_context: bool = False,
+        hidden_size: int | None = None,
+        hidden_do_not_save: bool = False,
     ) -> None:
         super().__init__()
         self.head_layers = int(head_layers)
+        self.hidden_do_not_save = bool(hidden_do_not_save)
         self.host = HybridAltAINetV2(
             code=code, window=window, f_m=f_m, b_bits=b_bits, alpha1=alpha1,
             n_input_metrics=n_input_metrics, level_context=level_context,
@@ -353,6 +402,7 @@ class EndToEndHybridV2(nn.Module):
         n_host_sp = self.host.n_metrics * in_per_m
         out_m = code.metric_of_output()
         separate_inputs = self.host.n_metrics != n_m
+        use_m100_init = separate_inputs or (hidden_size is not None)
 
         if self.head_layers == 1:
             mask_o = np.full((code.n_outputs, n_host_sp), separate_inputs, dtype=np.bool_)
@@ -374,38 +424,46 @@ class EndToEndHybridV2(nn.Module):
                 bias_init=-1.6,
             )
         elif self.head_layers == 2:
+            if hidden_size is not None and int(hidden_size) < 1:
+                raise ValueError("hidden_size должен быть >= 1")
             if separate_inputs:
-                raise ValueError("Разное число входов и целей поддерживает только однослойная голова")
-            # Накопительная 2-слойная SNN-голова (do_not_save=False) внутри бюджета <= 16 ядер
-            n_h_per_m = 2
-            n_h = n_m * n_h_per_m
-            mask_h = np.zeros((n_h, n_host_sp), dtype=np.bool_)
-            h_metric = np.zeros(n_h, dtype=np.int32)
-            for k_h in range(n_h_per_m):
-                for m in range(n_m):
-                    hi = k_h * n_m + m
-                    h_metric[hi] = m
-                    mask_h[hi, m * in_per_m : (m + 1) * in_per_m] = True
-            mask_o = np.zeros((code.n_outputs, n_host_sp + n_h), dtype=np.bool_)
-            for out_i, jm in enumerate(out_m):
-                mask_o[out_i, jm * in_per_m : (jm + 1) * in_per_m] = True
-                mask_o[out_i, n_host_sp + np.flatnonzero(h_metric == jm)] = True
+                n_h = 16 if hidden_size is None else int(hidden_size)
+                mask_h = np.ones((n_h, n_host_sp), dtype=np.bool_)
+                mask_o = np.ones((code.n_outputs, n_host_sp + n_h), dtype=np.bool_)
+            elif hidden_size is None or int(hidden_size) % n_m == 0:
+                n_h_per_m = 2 if hidden_size is None else int(hidden_size) // n_m
+                n_h = n_m * n_h_per_m
+                mask_h = np.zeros((n_h, n_host_sp), dtype=np.bool_)
+                h_metric = np.zeros(n_h, dtype=np.int32)
+                for k_h in range(n_h_per_m):
+                    for m in range(n_m):
+                        hi = k_h * n_m + m
+                        h_metric[hi] = m
+                        mask_h[hi, m * in_per_m : (m + 1) * in_per_m] = True
+                mask_o = np.zeros((code.n_outputs, n_host_sp + n_h), dtype=np.bool_)
+                for out_i, jm in enumerate(out_m):
+                    mask_o[out_i, jm * in_per_m : (jm + 1) * in_per_m] = True
+                    mask_o[out_i, n_host_sp + np.flatnonzero(h_metric == jm)] = True
+            else:
+                n_h = int(hidden_size)
+                mask_h = np.ones((n_h, n_host_sp), dtype=np.bool_)
+                mask_o = np.ones((code.n_outputs, n_host_sp + n_h), dtype=np.bool_)
 
             self.hidden_snn = AltAILIFLayer(
                 in_features=n_host_sp,
                 out_features=n_h,
-                threshold=1.0,
+                threshold=0.25 if use_m100_init else 1.0,
                 leak_rev=True,
                 saturate=True,
-                do_not_save=False,
+                do_not_save=self.hidden_do_not_save,
                 delay=1,
                 connectivity_mask=torch.from_numpy(mask_h),
                 quantize_weights=False,
                 surrogate_k=2.0,
                 learn_threshold=True,
-                bias_init=-0.25,
+                bias_init=-0.08 if use_m100_init else -0.25,
                 negative_activation_threshold=16,
-                pre_idle_ticks=1,
+                pre_idle_ticks=0 if self.hidden_do_not_save else 1,
             )
             self.output_snn = AltAILIFLayer(
                 in_features=n_host_sp + n_h,
@@ -428,7 +486,7 @@ class EndToEndHybridV2(nn.Module):
         with torch.no_grad():
             self.output_snn.bias.fill_(0.0)
             self.output_snn.weight.mul_(0.05)
-            if self.hidden_snn is not None:
+            if self.hidden_snn is not None and not use_m100_init:
                 self.hidden_snn.weight.mul_(0.15)
                 self.hidden_snn.bias.fill_(-0.20)
                 self.hidden_snn.threshold.fill_(0.90)
@@ -446,18 +504,30 @@ class EndToEndHybridV2(nn.Module):
     def clamp_hardware_bounds(self) -> None:
         if self.hidden_snn is not None:
             if self.hidden_snn.quantize_weights:
-                self.hidden_snn.bias.clamp_(ah.ALTAI_BIAS_MIN, -1.0)
-                self.hidden_snn.threshold.clamp_(1.0, 2048.0)
+                self.hidden_snn.threshold.clamp_(2.0 if self.hidden_snn.leak_rev else 1.0, 2048.0)
+                if self.hidden_snn.leak_rev:
+                    min_b = torch.clamp(-(self.hidden_snn.threshold - 1.0), min=float(ah.ALTAI_BIAS_MIN))
+                    self.hidden_snn.bias.copy_(torch.maximum(self.hidden_snn.bias, min_b).clamp(max=-1.0))
+                else:
+                    self.hidden_snn.bias.clamp_(ah.ALTAI_BIAS_MIN, ah.ALTAI_BIAS_MAX)
                 self.hidden_snn.weight.clamp_(-ah.ALTAI_MAX_WEIGHT_MAG, ah.ALTAI_MAX_WEIGHT_MAG)
             else:
-                self.hidden_snn.bias.clamp_(-8.0, -0.02)
                 self.hidden_snn.threshold.clamp_(0.2, 8.0)
+                if self.hidden_snn.leak_rev:
+                    min_b = torch.clamp(-(self.hidden_snn.threshold - 0.05), min=-8.0)
+                    self.hidden_snn.bias.copy_(torch.maximum(self.hidden_snn.bias, min_b).clamp(max=-0.02))
+                else:
+                    self.hidden_snn.bias.clamp_(-8.0, 8.0)
         if self.output_snn.quantize_weights:
             self.output_snn.bias.clamp_(ah.ALTAI_BIAS_MIN, ah.ALTAI_BIAS_MAX)
             self.output_snn.weight.clamp_(-ah.ALTAI_MAX_WEIGHT_MAG, ah.ALTAI_MAX_WEIGHT_MAG)
 
-    def forward_seq(self, x_win_seq: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
-        """x_win_seq: [B, T, M, 4, W] -> (sp_out [B, T, n_out], pred [B, T, M], aux_logits, stats)."""
+    def forward_seq_state(
+        self,
+        x_win_seq: torch.Tensor,
+        hidden_state: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None, dict[str, Any]]:
+        """x_win_seq: [B, T, M, C, W] -> (sp_out [B, T, n_out], pred [B, T, M], aux_logits, next_h_state, stats)."""
         bsz, t_len, n_m, c_in, w_len = x_win_seq.shape
         x_flat = x_win_seq.reshape(bsz * t_len, n_m, c_in, w_len)
         host_sp = self.host.encode_host_spikes_soft(x_flat).reshape(bsz, t_len, -1)
@@ -466,9 +536,10 @@ class EndToEndHybridV2(nn.Module):
             o_sp, _, o_st = self.output_snn(host_sp)
             w_o, b_o, t_o = self.output_snn.effective_params()
             aux_logits = torch.matmul(host_sp, w_o.T) + b_o.view(1, 1, -1) - t_o.view(1, 1, -1)
+            next_h_state = None
             stats = o_st
         else:
-            h_sp, _, h_st = self.hidden_snn(host_sp)
+            h_sp, next_h_state, h_st = self.hidden_snn(host_sp, state=hidden_state)
             o_in = torch.cat([host_sp, h_sp], dim=-1)
             o_sp, _, o_st = self.output_snn(o_in)
             w_o, b_o, t_o = self.output_snn.effective_params()
@@ -482,9 +553,19 @@ class EndToEndHybridV2(nn.Module):
                 "within_16bit_potential": h_st["within_16bit_potential"] and o_st["within_16bit_potential"],
                 "max_abs_membrane": max(h_st["max_abs_membrane"], o_st["max_abs_membrane"]),
                 "max_abs_tensor": comb_t,
+                "hidden_spike_rate": float(h_sp.detach().mean().item()),
             }
 
         pred = self.decoder(o_sp)
+        return o_sp, pred, aux_logits, next_h_state, stats
+
+    def forward_seq(
+        self,
+        x_win_seq: torch.Tensor,
+        hidden_state: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        """x_win_seq: [B, T, M, C, W] -> (sp_out [B, T, n_out], pred [B, T, M], aux_logits, stats)."""
+        o_sp, pred, aux_logits, _, stats = self.forward_seq_state(x_win_seq, hidden_state=hidden_state)
         return o_sp, pred, aux_logits, stats
 
 
@@ -532,40 +613,36 @@ def _verify_equivalence_gate(
         knp_cmp = knp_sp[val_slice] if val_slice is not None else knp_sp
         knp_mism = int(np.count_nonzero(np_cmp != knp_cmp))
     elif knp_py.exists() and Path(backend).exists():
-        tmp_dir = Path("runs/_tmp_gate")
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        sp_p = tmp_dir / f"{tag}_spec.npz"
-        in_p = tmp_dir / f"{tag}_in.npy"
-        out_p = tmp_dir / f"{tag}_out.npy"
-        ah.save_altai_spec(spec, sp_p)
-        np.save(in_p, np.asarray(input_spikes, dtype=np.uint8))
-        cmd = [
-            str(knp_py),
-            "-c",
-            (
-                f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
-                "import numpy as np; import altai_hardware as ah; "
-                f"s = ah.load_altai_spec({str(sp_p)!r}); x = np.load({str(in_p)!r}); "
-                f"np.save({str(out_p)!r}, ah.run_knp_altai_network(s, x, {backend!r}))"
-            ),
-        ]
-        env = dict(os.environ)
-        env["KNP_CPU_BACKEND"] = backend
-        parts = [str(Path(backend).resolve().parent)]
-        if env.get("LD_LIBRARY_PATH"):
-            parts.append(env["LD_LIBRARY_PATH"])
-        env["LD_LIBRARY_PATH"] = ":".join(parts)
-        res = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
-        if res.returncode == 0 and out_p.exists():
-            knp_sp = np.load(out_p)
-            knp_cmp = knp_sp[val_slice] if val_slice is not None else knp_sp
-            knp_mism = int(np.count_nonzero(np_cmp != knp_cmp))
-        for f in (sp_p, in_p, out_p):
-            f.unlink(missing_ok=True)
-        try:
-            tmp_dir.rmdir()
-        except OSError:
-            pass
+        with tempfile.TemporaryDirectory(prefix=f"knp_{tag}_") as directory:
+            tmp_dir = Path(directory)
+            sp_p = tmp_dir / f"{tag}_spec.npz"
+            in_p = tmp_dir / f"{tag}_in.npy"
+            out_p = tmp_dir / f"{tag}_out.npy"
+            ah.save_altai_spec(spec, sp_p)
+            np.save(in_p, np.asarray(input_spikes, dtype=np.uint8))
+            cmd = [
+                str(knp_py),
+                "-c",
+                (
+                    f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
+                    "import numpy as np; import altai_hardware as ah; "
+                    f"s = ah.load_altai_spec({str(sp_p)!r}); x = np.load({str(in_p)!r}); "
+                    f"np.save({str(out_p)!r}, ah.run_knp_altai_network(s, x, {backend!r}))"
+                ),
+            ]
+            env = dict(os.environ)
+            env["KNP_CPU_BACKEND"] = backend
+            parts = [str(Path(backend).resolve().parent)]
+            if env.get("LD_LIBRARY_PATH"):
+                parts.append(env["LD_LIBRARY_PATH"])
+            env["LD_LIBRARY_PATH"] = ":".join(parts)
+            res = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+            if res.returncode == 0 and out_p.exists():
+                knp_sp = np.load(out_p)
+                knp_cmp = knp_sp[val_slice] if val_slice is not None else knp_sp
+                knp_mism = int(np.count_nonzero(np_cmp != knp_cmp))
+            else:
+                print(f"KNP verification skipped: {res.stderr[-1500:]}", file=sys.stderr)
 
     if knp_mism is not None:
         assert knp_mism == 0, f"Расхождение спайков с KNP: {knp_mism}"
@@ -594,17 +671,29 @@ def _swa_update_and_assign(swa_state: dict[str, torch.Tensor] | None, model: nn.
 
 def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
     started = time.perf_counter()
-    args.output.mkdir(parents=True, exist_ok=True)
+    direct = args.pure_variant in ("direct", "direct_control")
+    grouped = args.pure_variant in ("grouped", "sensitive", "revised", "direct")
+    ordered = args.window_mode != "shuffle"
+    experiment = args.pure_variant != "v2" or ordered
+    label = f"pure_{args.pure_variant}"
+    reuse_output = (
+        not experiment and args.qat_hard_mae_weight == 0.35
+        and not args.qat_only_selection and args.qat_lr_scale == 1.0
+    )
+    args.output.mkdir(parents=True, exist_ok=reuse_output)
     train = load_split(args.data, "train")
     fit_rows, val_rows = fit_val_rows(train, args.val_fraction)
 
-    encoder = TelemetryEncoder.fit(
-        [rows_as_segment(train, fit_rows)], train.metrics, n_level_neurons=args.n_level_neurons
-    )
-    spikes = encode_split(encoder, train)
+    segment = rows_as_segment(train, fit_rows)
     fit_deltas = train.deltas[fit_rows.start : fit_rows.stop - 1]
     val_deltas = train.deltas[val_rows.start : val_rows.stop - 1]
-    code = DeltaOutputCode.from_encoder(encoder).fit_values(fit_deltas)
+    coding = args.pure_variant.removeprefix("v2_")
+    if coding in ("grouped", "sensitive", "revised"):
+        encoder, code = pure84.make_codes(segment, train.metrics, fit_deltas, coding)
+    else:
+        encoder = TelemetryEncoder.fit([segment], train.metrics, n_level_neurons=args.n_level_neurons)
+        code = DeltaOutputCode.from_encoder(encoder).fit_values(fit_deltas)
+    spikes = encode_split(encoder, train)
 
     baseline_mae = np.abs(fit_deltas).mean(axis=0).astype(np.float32)
     mae_criterion = NormalizedMAELoss(torch.from_numpy(baseline_mae)).to(device)
@@ -612,15 +701,27 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
     y_all_targets = torch.from_numpy(code.targets(train.deltas).astype(np.float32)).to(device)
     x_all = torch.from_numpy(spikes.astype(np.float32)).to(device)
 
-    model = PureAltAINetV2(encoder, code, fit_deltas, n_hidden_per_metric=args.hidden_per_metric).to(device)
+    selected_peers = None
+    if args.peer_selection != "all":
+        in_metric, is_delta, _ = _metric_input_info(encoder)
+        selected_peers = pure84.select_peers(
+            spikes[fit_rows.start:fit_rows.stop - 1], code.targets(fit_deltas),
+            in_metric, is_delta, code.metric_of_output(), args.peer_count, args.peer_selection, args.seed,
+        )
+        np.save(args.output / "selected_peers.npy", selected_peers)
+
+    model = PureAltAINetV2(
+        encoder, code, fit_deltas, n_hidden_per_metric=args.hidden_per_metric, grouped=grouped, direct=direct,
+        recurrent=args.recurrent, selected_peers=selected_peers,
+    ).to(device)
 
     # Последовательные окна BPTT для fit (chunk_len = 64, перекрытие stride = 16 -> ~52 батча на эпоху)
     chunk_len = args.seq_len
     stride = 16
     fit_end_pair = fit_rows.stop - 1
     starts = list(range(fit_rows.start, max(fit_rows.start + 1, fit_end_pair - chunk_len + 1), stride))
-    if not starts:
-        starts = [0]
+    if chunk_len < 1 or chunk_len > fit_end_pair:
+        raise ValueError("seq_len must fit within the training pairs")
 
     fit_t = y_all_targets[fit_rows.start : fit_rows.stop - 1]
     pos_cnt = fit_t.sum(dim=0)
@@ -662,7 +763,7 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
         model.eval()
         prev_l, prev_o = model.leaky.quantize_weights, model.output.quantize_weights
         model.set_quantized(quantized)
-        warm_s = max(0, val_slice.start - 256)
+        warm_s = 0 if experiment else max(0, val_slice.start - 256)
         _, pred_w, _, st = model(x_all[warm_s : val_slice.stop].unsqueeze(0))
         pred_val = pred_w.squeeze(0)[val_slice.start - warm_s :].cpu().numpy()
         model.leaky.quantize_weights = prev_l
@@ -688,39 +789,51 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
             model.set_quantized(True, surrogate_k_qat=0.025)
             model.clamp_hardware_bounds()
             val_cal, _, _ = eval_full_val(quantized=True)
-            best_val = val_cal
+            best_val = float("inf") if args.qat_only_selection else val_cal
             best_epoch = ep - 1
             best_state = copy.deepcopy(model.state_dict())
-            print(f"[pure_v2] calibrated int8 val_mae_ratio={val_cal:.4f}")
+            print(f"[{label}] calibrated int8 val_mae_ratio={val_cal:.4f}")
             model.decoder.weight.requires_grad_(True)
             swa_state, swa_count = None, 0
+            scale = args.qat_lr_scale
             opt = torch.optim.AdamW(
                 [
-                    {"params": list(model.leaky.parameters()), "lr": 0.004, "weight_decay": 1e-4},
-                    {"params": list(model.output.parameters()), "lr": 0.02, "weight_decay": 1e-4},
-                    {"params": list(model.decoder.parameters()), "lr": 2e-4, "weight_decay": 1e-4},
+                    {"params": list(model.leaky.parameters()), "lr": 0.004 * scale, "weight_decay": 1e-4},
+                    {"params": list(model.output.parameters()), "lr": 0.02 * scale, "weight_decay": 1e-4},
+                    {"params": list(model.decoder.parameters()), "lr": 2e-4 * scale, "weight_decay": 1e-4},
                 ]
             )
-            sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, args.stage2_epochs), eta_min=0.002)
+            sched = torch.optim.lr_scheduler.CosineAnnealingLR(
+                opt, T_max=max(1, args.stage2_epochs), eta_min=0.002 * scale
+            )
 
         is_qat = ep > args.stage1_epochs
         model.train()
-        perm = np.random.permutation(starts)
+        state = None
+        if ordered:
+            batches = pure84.ordered_batches(fit_rows.start, fit_end_pair, chunk_len, args.batch_size)
+        else:
+            perm = np.random.permutation(starts)
+            batches = (perm[i:i + args.batch_size] for i in range(0, len(perm), args.batch_size))
         total_loss = 0.0
         n_steps = 0
 
-        for i0 in range(0, len(perm), args.batch_size):
-            b_idx = perm[i0 : i0 + args.batch_size]
+        for b_idx in batches:
             xb = torch.stack([x_all[s : s + chunk_len] for s in b_idx], dim=0)
             yb = torch.stack([y_all_deltas[s : s + chunk_len] for s in b_idx], dim=0)
             yt = torch.stack([y_all_targets[s : s + chunk_len] for s in b_idx], dim=0)
 
             opt.zero_grad()
-            _, pred_hard, aux_logits, st = model(xb)
+            if state is not None:
+                state = state[:len(b_idx)]
+            _, pred_hard, aux_logits, st = model(xb, state=state)
+            if args.window_mode == "carry":
+                state = st["final_state"]
             log_n = aux_logits / row_scale if (is_qat and row_scale is not None) else aux_logits
             sp_soft = torch.sigmoid(8.0 * log_n)
             pred_soft = model.decoder(sp_soft)
-            loss_mae = mae_criterion(pred_soft, yb) + (0.35 if is_qat else 0.25) * mae_criterion(pred_hard, yb)
+            hard_weight = args.qat_hard_mae_weight if is_qat else 0.25
+            loss_mae = mae_criterion(pred_soft, yb) + hard_weight * mae_criterion(pred_hard, yb)
             sgn = 2.0 * yt - 1.0
             mw = torch.where(yt > 0.5, c_pos, 1.0)
             loss_margin = (0.15 if is_qat else 0.20) * (mw * F.relu(0.15 - sgn * log_n)).mean()
@@ -731,7 +844,7 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
             safe_lim = 24000.0 if is_qat else 12.0
             loss = loss_mae + loss_margin + peer_reg + dec_anchor + 0.02 * potential_range_loss(st, safe_limit=safe_lim)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0, error_if_nonfinite=True)
             w_prev = model.output.weight.data.clone()
             opt.step()
             # Ускоряем обучение собственных уровней/дельт (own) относительно 450 кросс-метричных пиров (peer_damp=0.20)
@@ -776,11 +889,13 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
             }
         )
         print(
-            f"[pure_v2] epoch {ep:2d} (s{2 if is_qat else 1}): nmae={total_loss/max(n_steps,1):.4f} "
+            f"[{label}] epoch {ep:2d} (s{2 if is_qat else 1}): nmae={total_loss/max(n_steps,1):.4f} "
             f"val_mae_ratio={val_r:.4f} pot=[{int(st_val['min_potential'])},{int(st_val['max_potential'])}] "
             f"{'*' if improved else ''} ({secs:.2f}s)"
         )
 
+    if args.qat_only_selection and best_epoch <= args.stage1_epochs:
+        raise RuntimeError("No finite validation score from a QAT epoch")
     model.load_state_dict(best_state)
     model.set_quantized(True)
     model.eval()
@@ -789,12 +904,23 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
         n_inputs=encoder.n_inputs, output_layer=model.output, hidden_layer=model.leaky
     )
     audit = ah.audit_altai_network(spec)
-    gate = _verify_equivalence_gate(spec, spikes, "pure_v2", val_slice=val_slice)
+    gate = _verify_equivalence_gate(
+        spec, spikes, f"pure_{args.pure_variant}", val_slice=None if experiment else val_slice
+    )
 
     all_sp, train_sim_stats = ah.simulate_altai_network(spec, spikes)
     dec_w = model.decoder.export_weights()
     val_sp = all_sp[val_slice]
     val_pred = decode_with_learned_weights(val_sp, code, dec_w)
+    if experiment:
+        with torch.no_grad():
+            original, predictions, _, _ = model(x_all.unsqueeze(0))
+            np.testing.assert_array_equal(original[0].cpu().numpy(), all_sp)
+            np.testing.assert_allclose(predictions[0, val_slice].cpu().numpy(), val_pred, atol=1e-5, rtol=1e-5)
+            if grouped:
+                hidden, _, _ = model.leaky(x_all.unsqueeze(0))
+                gate["group_spikes_val"] = hidden[0, val_slice, -48:].sum(0).int().tolist()
+            gate["source_vs_numpy_mismatched_spikes"] = 0
     rows_val = fm.error_rows(train.metrics, val_deltas, val_pred)
     code_val = fm.error_rows(train.metrics, val_deltas, code.decode(val_sp))
     sp_rows = fm.spike_rows(code.labels(), code.targets(val_deltas), val_sp)
@@ -811,7 +937,21 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
     fm.write_csv(args.output / "val_spikes_numpy.csv", sp_rows)
 
     run = {
-        "branch": "pure_altai_v2",
+        "branch": f"pure_altai_{args.pure_variant}",
+        "seed": args.seed,
+        "seq_len": args.seq_len,
+        "batch_size": args.batch_size,
+        "window_mode": args.window_mode,
+        "recurrent": args.recurrent,
+        "hidden_per_metric": args.hidden_per_metric,
+        "peer_selection": args.peer_selection,
+        "peer_count": args.peer_count,
+        "qat_hard_mae_weight": args.qat_hard_mae_weight,
+        "qat_lr_scale": args.qat_lr_scale,
+        "qat_only_selection": args.qat_only_selection,
+        "direct_reserved_slots": 48 if direct else 0,
+        "stage1_epochs": args.stage1_epochs,
+        "stage2_epochs": args.stage2_epochs,
         "data": str(args.data.resolve()),
         "metrics": list(train.metrics),
         "rows": {"fit": [fit_rows.start, fit_rows.stop], "val": [val_rows.start, val_rows.stop]},
@@ -821,7 +961,10 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
         "n_inputs": encoder.n_inputs,
         "n_leaky_hidden": model.leaky.out_features,
         "n_outputs": code.n_outputs,
-        "connectivity": "own+deltas+own_leaky (learned 2-layer HAT BPTT)",
+        "connectivity": "own+own_leaky" + ("+deltas" if direct or not grouped else "")
+                        + ("+6x8_group_leaky" if grouped else "")
+                        + ("+local_feedback_delay1" if args.recurrent else "")
+                        + (f"+{args.peer_selection}_{args.peer_count}" if selected_peers is not None else ""),
         "best_epoch": best_epoch,
         "altai_audit": audit,
         "gate": gate,
@@ -831,9 +974,9 @@ def train_pure_altai(args: argparse.Namespace, device: torch.device) -> None:
         "seconds": round(time.perf_counter() - started, 1),
     }
     (args.output / "run.json").write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n")
-    print("[pure_v2] AltAI-2 Audit:", json.dumps(audit, ensure_ascii=False))
-    print("[pure_v2] Gate:", json.dumps(gate, ensure_ascii=False))
-    print("[pure_v2] Val ZeroAnchorSpikeDecoder:", json.dumps(run["val_numpy"], ensure_ascii=False))
+    print(f"[{label}] AltAI-2 Audit:", json.dumps(audit, ensure_ascii=False))
+    print(f"[{label}] Gate:", json.dumps(gate, ensure_ascii=False))
+    print(f"[{label}] Val ZeroAnchorSpikeDecoder:", json.dumps(run["val_numpy"], ensure_ascii=False))
     print(f"Сохранено в {args.output}")
 
 
@@ -1409,6 +1552,10 @@ def adapt_stdp_torch(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("train", "stdp"), default="train")
+    ordered_variants = ("v2", "v2_sensitive", "v2_revised", "direct", "direct_control")
+    parser.add_argument("--pure-variant", choices=ordered_variants + ("grouped", "sensitive", "revised"), default="v2")
+    parser.add_argument("--window-mode", choices=("shuffle", "reset", "carry"), default="shuffle",
+                        help="Overlapping random windows or consecutive chunks with reset/carried state")
     parser.add_argument("--arch", choices=("pure_altai", "hybrid_altai"), default="hybrid_altai")
     parser.add_argument("--data", type=Path, default=Path("data/train_test_20-03"))
     parser.add_argument("--coverage-csv", type=Path, default=Path("data/minute_20-03/node_metric_coverage.csv"))
@@ -1430,11 +1577,66 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=None)
     parser.add_argument("--weight-decay", type=float, default=2e-2)
     parser.add_argument("--weight-cap", type=float, default=36.0)
+    parser.add_argument("--qat-lr-scale", type=float, default=1.0,
+                        help="Multiplier for all pure AltAI QAT learning rates and the cosine endpoint")
+    parser.add_argument("--qat-hard-mae-weight", type=float, default=None,
+                        help="Weight of binary-spike MAE during pure AltAI QAT (default 0.35)")
+    parser.add_argument("--qat-only-selection", action="store_true",
+                        help="Exclude the pre-QAT calibration checkpoint from final selection")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--no-onnx", action="store_true")
     parser.add_argument("--run-stdp-val", action="store_true")
+    parser.add_argument("--recurrent", action="store_true", help="Local one-tick feedback for v2_revised carry")
+    parser.add_argument("--peer-selection", choices=("all", "predictive", "random"), default="all")
+    parser.add_argument("--peer-count", type=int, help="External delta channels per metric (default 64 for selection)")
     args = parser.parse_args()
+    if args.peer_selection == "all" and args.peer_count is not None:
+        parser.error("--peer-count requires predictive or random selection")
+    if args.peer_selection != "all":
+        if args.peer_count is None:
+            args.peer_count = 64
+        if (args.peer_count < 1 or args.pure_variant != "v2_revised" or args.window_mode != "carry"
+                or args.hidden_per_metric != 4 or args.recurrent):
+            parser.error("Peer selection needs a positive count and four-neuron v2_revised carry without recurrence")
+    if args.recurrent and (args.pure_variant != "v2_revised" or args.window_mode != "carry"):
+        parser.error("--recurrent requires --pure-variant v2_revised --window-mode carry")
+    multiscale = args.hidden_per_metric == 6
+    if multiscale and (args.pure_variant != "v2_revised" or args.window_mode != "carry" or args.recurrent):
+        parser.error("Six neurons require v2_revised carry without --recurrent")
+    feedback_suffix = "_multiscale" if multiscale else ("_recurrent" if args.recurrent else "")
 
+    if args.peer_selection != "all":
+        feedback_suffix += f"_{args.peer_selection}_{args.peer_count}"
+    if not np.isfinite(args.qat_lr_scale) or args.qat_lr_scale <= 0:
+        parser.error("--qat-lr-scale must be finite and positive")
+    if args.qat_lr_scale != 1.0 and (args.arch != "pure_altai" or args.mode != "train"):
+        parser.error("--qat-lr-scale requires --arch pure_altai --mode train")
+    if args.qat_only_selection:
+        if args.arch != "pure_altai" or args.mode != "train":
+            parser.error("--qat-only-selection requires --arch pure_altai --mode train")
+        if args.stage2_epochs is not None and args.stage2_epochs < 1:
+            parser.error("--qat-only-selection requires at least one QAT epoch")
+    if args.qat_hard_mae_weight is None:
+        args.qat_hard_mae_weight = 0.35
+    elif args.arch != "pure_altai" or args.mode != "train":
+        parser.error("--qat-hard-mae-weight requires --arch pure_altai --mode train")
+    elif not np.isfinite(args.qat_hard_mae_weight) or args.qat_hard_mae_weight < 0:
+        parser.error("--qat-hard-mae-weight must be finite and nonnegative")
+    if args.output is None and (args.qat_hard_mae_weight != 0.35 or args.qat_only_selection or args.qat_lr_scale != 1.0):
+        suffix = "_qat_only" if args.qat_only_selection else ""
+        if args.qat_lr_scale != 1.0:
+            suffix += f"_lr_{args.qat_lr_scale}"
+        args.output = Path(f"runs/pure_altai_84_{args.pure_variant}_{args.window_mode}_hard_{args.qat_hard_mae_weight}{suffix}{feedback_suffix}")
+    if args.window_mode != "shuffle" and args.pure_variant not in ordered_variants:
+        parser.error(f"Ordered windows require one of {', '.join(ordered_variants)}")
+    if args.pure_variant != "v2" or args.window_mode != "shuffle":
+        if args.arch != "pure_altai" or args.mode != "train":
+            parser.error("Pure experiments require --arch pure_altai --mode train")
+        if args.hidden_per_metric not in (4, 6) or args.n_level_neurons != 16:
+            parser.error("Pure experiments use 4 or 6 local neurons and 16 level centers")
+        if args.output is None:
+            suffix = "" if args.window_mode == "shuffle" else f"_{args.window_mode}"
+            args.output = Path(f"runs/pure_altai_84_{args.pure_variant}{suffix}{feedback_suffix}")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     device = resolve_device(args.device)

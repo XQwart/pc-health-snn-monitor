@@ -226,6 +226,21 @@ def check_weight_constraints(W_q: np.ndarray) -> dict[str, Any]:
     }
 
 
+def validate_output_adaptation(spec: AltAINetworkSpec) -> None:
+    """Check the timing and silent startup assumed by the aligned two-layer replay."""
+    if len(spec.populations) != 2 or spec.output_delay_ticks != 2 or spec.ticks_per_sample != 1:
+        raise ValueError("Expected a two-layer Pure AltAI export with latency 2 and one tick per sample")
+    out = spec.population(spec.output_pop)
+    hidden = next(pop for pop in spec.populations if pop.name != out.name)
+    if (not out.do_not_save or out.leak_rev or np.any(hidden.potential_leak > 0)
+            or np.any(out.potential_reset_value + out.potential_leak >= out.activation_threshold)):
+        raise ValueError("Output adaptation requires silent startup and a memoryless output with additive leak")
+    for proj in spec.projections:
+        expected = 2 if proj.src_pop == "input" and proj.dst_pop == out.name else 1
+        if proj.delay != expected:
+            raise ValueError(f"{proj.name}: expected delay {expected} for output adaptation")
+
+
 def simulate_altai_network(
     spec: AltAINetworkSpec,
     input_spikes: np.ndarray,
