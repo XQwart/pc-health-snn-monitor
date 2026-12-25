@@ -159,7 +159,9 @@ def prepare_native_events(split: Any, rows: slice, definition: TargetDefinition)
 def _knp_imports() -> tuple[Any, ...]:
     try:
         from knp.base_framework import BackendLoader, Model, ModelExecutor, Network
-        from knp.core import (
+        # AltAILIFPopulation and the STDP AltAILIF population are only exposed
+        # by the private core module, not by knp.core (same as altai_hardware.py).
+        from knp.core._knp_python_framework_core import (
             AltAILIFPopulation,
             SynapticResourceSTDPAltAILIFNeuronPopulation,
             SynapticResourceSTDPDeltaSynapseProjection,
@@ -173,7 +175,9 @@ def _knp_imports() -> tuple[Any, ...]:
         )
     except ImportError as exc:
         raise RuntimeError(
-            "KNP wheel is not importable; install docker/runtime/knp-2.0.0-py3-none-any.whl"
+            "KNP Python extension is not importable. Use the KNP runtime image "
+            "(ghcr.io/r0manb/datacenter-knp-runtime) or the .venv-knp interpreter "
+            "with LD_LIBRARY_PATH pointing at docker/runtime/bin and libboost_python."
         ) from exc
     return (
         BackendLoader,
