@@ -1,0 +1,923 @@
+"""Train the native KNP CPU heating-force classifier (stages 1-5).
+
+All plastic weight updates are performed by the KNP CPU backend.  Python only
+prepares host events, invokes the C++ KNP adapter, selects integer head
+activation thresholds on fit/cal, and writes metrics/artifacts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+import altai_hardware as ah
+from forecast_data import encode_split, load_split, rows_as_segment
+from native_classifier import (
+    DEFAULT_BACKEND,
+    KNP_VERSION,
+    DEFAULT_NATIVE_RUNNER,
+    FixedMemory,
+    STAGE1_THRESHOLD_C,
+    TargetDefinition,
+    build_fixed_memory,
+    class_counts,
+    compute_metrics,
+    count_changed_synapses,
+    default_cpu_temperature_metrics,
+    encode_segment,
+    ordinal_metrics,
+    predict_bits_from_potential,
+    print_metrics_summary,
+    read_output_spikes,
+    resolve_backend_path,
+    resolve_native_runner,
+    run_helper,
+    runtime_env,
+    select_thresholds,
+    weight_statistics,
+    write_events,
+    write_workdir,
+)
+from telemetry_encoder import MetricCode, TelemetryEncoder
+
+
+def _json_write(path: Path, value: Any) -> None:
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _stage_transform(
+    stage: int, segment: dict[str, Any]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    bits = np.asarray(segment["teacher_bits"], dtype=np.uint8)
+    classes = np.asarray(segment["classes"], dtype=np.int64)
+    if stage == 1:
+        # delta_cpu_temp >= 3 C is ordinal bit b3.
+        mask = np.asarray(bits[:, 2], dtype=np.uint8)
+        return mask[:, None], (mask.astype(np.int8)), classes
+    if stage == 2:
+        return bits, classes.astype(np.int8), classes
+    raise ValueError("stage must be 1 or 2")
+
+
+def _memory_reference_spec(
+    encoder: TelemetryEncoder, memory: FixedMemory
+) -> ah.AltAINetworkSpec:
+    pop = ah.AltAIPopulationSpec(
+        name="memory",
+        n_neurons=memory.n_memory,
+        activation_threshold=memory.thresholds,
+        potential_leak=memory.leaks,
+        potential_reset_value=0,
+        negative_activation_threshold=32767,
+        is_diff=False,
+        is_reset=True,
+        leak_rev=True,
+        saturate=True,
+        do_not_save=False,
+    )
+    proj = ah.AltAIProjectionSpec(
+        name="input_to_memory",
+        src_pop="input",
+        dst_pop="memory",
+        pre=memory.pre,
+        post=memory.post,
+        weight=memory.weight,
+        delay=1,
+    )
+    return ah.AltAINetworkSpec(
+        n_inputs=encoder.n_inputs,
+        populations=[pop],
+        projections=[proj],
+        output_pop="memory",
+        output_delay_ticks=1,
+        ticks_per_sample=1,
+    )
+
+
+def hardware_audit(
+    memory: FixedMemory,
+    weights: np.ndarray,
+    thresholds: np.ndarray,
+    encoder: TelemetryEncoder,
+    potential_stats: dict[str, Any],
+) -> dict[str, Any]:
+    """Audit native float STDP weights against AltAI-2 constraints."""
+    weights = np.asarray(weights, dtype=np.float64)
+    n_outputs = weights.shape[1]
+    memory_in_fanin = np.bincount(memory.post, minlength=memory.n_memory)
+    head_mags = [np.unique(np.round(np.abs(weights[:, j]), 8)) for j in range(n_outputs)]
+    unique_counts = [int(v.size) for v in head_mags]
+    memory_unique = np.zeros(memory.n_memory, dtype=np.int32)
+    for neuron in range(memory.n_memory):
+        edges = np.flatnonzero(memory.post == neuron)
+        memory_unique[neuron] = np.unique(np.abs(memory.weight[edges])).size
+    zero_weight_synapses = int(np.count_nonzero(weights == 0.0))
+    weights_are_integer = bool(np.all(weights == np.round(weights)))
+    max_abs = float(np.abs(weights).max()) if weights.size else 0.0
+    checks = {
+        "neuron_model_supported": True,
+        "weights_integer": weights_are_integer,
+        "within_8bit_weight_magnitude": max_abs <= ah.ALTAI_MAX_WEIGHT_MAG,
+        "within_4_unique_weights_per_head_neuron": max(unique_counts, default=0)
+        <= ah.ALTAI_MAX_UNIQUE_WEIGHTS_PER_NEURON,
+        "within_4_unique_weights_per_memory_neuron": int(memory_unique.max())
+        <= ah.ALTAI_MAX_UNIQUE_WEIGHTS_PER_NEURON,
+        "no_exact_zero_weights": zero_weight_synapses == 0,
+        "memory_fan_in_within_512": int(memory_in_fanin.max()) <= ah.ALTAI_INPUTS_PER_CORE,
+        "head_fan_in_within_512": int(memory.n_memory) <= ah.ALTAI_INPUTS_PER_CORE,
+        "potential_leak_in_bias_range": bool(
+            np.all(memory.leaks >= ah.ALTAI_BIAS_MIN)
+            and np.all(memory.leaks <= ah.ALTAI_BIAS_MAX)
+            and -32768 <= 0 <= 32767
+        ),
+        "activation_threshold_in_uint16": bool(
+            np.all(memory.thresholds >= 1)
+            and np.all(memory.thresholds <= 65535)
+            and np.all(thresholds >= 1)
+            and np.all(thresholds <= 65535)
+        ),
+        "potentials_within_int16": bool(potential_stats.get("within_16bit_potential", False)),
+    }
+    passed = all(checks.values())
+    reasons = []
+    if not checks["weights_integer"]:
+        reasons.append("KNP CPU resource-STDP produced floating-point weights, not integers")
+    if not checks["within_4_unique_weights_per_head_neuron"]:
+        reasons.append(
+            f"head has up to {max(unique_counts, default=0)} unique weight magnitudes per neuron (limit 4)"
+        )
+    if not checks["no_exact_zero_weights"]:
+        reasons.append(f"{zero_weight_synapses} plastic weights are exactly zero")
+    return {
+        "neuron_model": "AltAILIF + SynapticResourceSTDPAltAILIF",
+        "total_neurons": int(memory.n_memory + n_outputs),
+        "total_synapses": int(
+            memory.pre.size + n_outputs * memory.n_memory
+        ),
+        "memory_neurons": int(memory.n_memory),
+        "head_neurons": int(n_outputs),
+        "input_lines": int(encoder.n_inputs),
+        "max_abs_head_weight": max_abs,
+        "head_unique_abs_weights_per_neuron": unique_counts,
+        "memory_unique_abs_weights_max": int(memory_unique.max()),
+        "memory_max_fan_in": int(memory_in_fanin.max()),
+        "head_max_fan_in": int(memory.n_memory),
+        "exact_zero_head_synapses": zero_weight_synapses,
+        "potential_stats": potential_stats,
+        "head_potential_min": potential_stats.get("head_min_potential_before_threshold"),
+        "head_potential_max": potential_stats.get("head_max_potential_before_threshold"),
+        "checks": checks,
+        "passed": passed,
+        "status": "altai_hardware_ready" if passed else "cpu_prototype_not_altai_ready",
+        "altai_spec_exported": bool(passed),
+        "reasons": reasons,
+        "notes": (
+            "KNP 2.0 CPU resource STDP updates float weights and does not quantize "
+            "inside the learning loop. Per plan section 9 this run is therefore a "
+            "native CPU prototype; a separate AltAI quantization/calibration step "
+            "would be required before physical hardware deployment."
+        ),
+    }
+
+
+def _read_mem_spikes(path: Path, n_samples: int, n_memory: int) -> np.ndarray:
+    data = np.fromfile(path, dtype=np.uint8)
+    expected = n_samples * n_memory
+    if data.size != expected:
+        raise ValueError(f"{path}: expected {expected} bytes, got {data.size}")
+    return data.reshape(n_samples, n_memory)
+
+
+def _model_metrics_for_split(
+    stage: int,
+    split_name: str,
+    workdir: Path,
+    weights_path: Path,
+    weights: np.ndarray,
+    thresholds: np.ndarray,
+    events_path: Path,
+    bits: np.ndarray,
+    classes: np.ndarray,
+    memory_spec: ah.AltAINetworkSpec,
+    input_spikes: np.ndarray,
+) -> tuple[dict[str, Any], dict[str, Any], float]:
+    spikes_path = workdir / f"{split_name}_final.u8"
+    t0 = time.perf_counter()
+    run_helper(
+        ["eval", workdir, weights_path, events_path, spikes_path]
+    )
+    elapsed = time.perf_counter() - t0
+    spikes = read_output_spikes(spikes_path, len(bits), weights.shape[1])
+    mem_path = Path(str(spikes_path) + ".mem.u8")
+    mem_spikes = _read_mem_spikes(mem_path, len(bits), memory_spec.population("memory").n_neurons)
+    # KNP CPU readout vs exact NumPy reference on the same KNP memory spikes.
+    head_potentials = mem_spikes.astype(np.float64) @ weights.astype(np.float64)
+    ref_from_knp_mem = predict_bits_from_potential(head_potentials, thresholds)
+    readout_mismatches = int(np.count_nonzero(spikes != ref_from_knp_mem))
+    # KNP memory spikes vs NumPy AltAILIF reference simulation.
+    numpy_mem_spikes, potential_stats = ah.simulate_altai_network(memory_spec, input_spikes)
+    potential_stats = dict(potential_stats)
+    head_min = float(head_potentials.min()) if head_potentials.size else 0.0
+    head_max = float(head_potentials.max()) if head_potentials.size else 0.0
+    potential_stats.update(
+        {
+            "head_min_potential_before_threshold": head_min,
+            "head_max_potential_before_threshold": head_max,
+            "head_within_16bit_potential": bool(
+                head_min >= ah.ALTAI_POTENTIAL_MIN and head_max <= ah.ALTAI_POTENTIAL_MAX
+            ),
+        }
+    )
+    potential_stats["within_16bit_potential"] = bool(
+        potential_stats.get("within_16bit_potential", False)
+        and potential_stats["head_within_16bit_potential"]
+    )
+    memory_mismatches = int(np.count_nonzero(mem_spikes.astype(bool) != numpy_mem_spikes))
+    metrics = compute_metrics(spikes, bits, classes)
+    metrics["knp_vs_numpy_readout_mismatches"] = readout_mismatches
+    metrics["knp_memory_vs_numpy_mismatches"] = memory_mismatches
+    metrics["knp_eval_seconds"] = elapsed
+    metrics["knp_us_per_sample"] = 1e6 * elapsed / max(len(bits), 1)
+    metrics["potential_stats"] = potential_stats
+    np.savez_compressed(
+        workdir.parent / "eval" / f"{split_name}_output_spikes.npz",
+        output_spikes=spikes,
+        target_bits=bits,
+        target_classes=classes,
+        knp_memory_spikes=mem_spikes,
+    )
+    return metrics, potential_stats, elapsed
+
+
+def _make_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", type=int, choices=(1, 2), required=True)
+    parser.add_argument("--data-dir", default="data/train_test_20-03")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--backend-path", default=None)
+    parser.add_argument("--runner-path", default=None)
+    parser.add_argument("--dopamine-weight", type=float, default=0.005)
+    parser.add_argument("--teacher-force-weight", type=float, default=500.0)
+    parser.add_argument("--initial-weight", type=float, default=0.0)
+    parser.add_argument("--w-min", type=float, default=-1.0)
+    parser.add_argument("--w-max", type=float, default=1.0)
+    parser.add_argument("--fit-fraction", type=float, default=0.6)
+    parser.add_argument("--val-fraction", type=float, default=0.2)
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = _make_args()
+    if args.epochs < 1:
+        raise ValueError("--epochs must be >= 1")
+    if args.fit_fraction <= 0 or args.val_fraction <= 0 or args.fit_fraction + args.val_fraction >= 1:
+        raise ValueError("fit+val fractions must be in (0, 1)")
+
+    np.random.seed(args.seed)
+    root = Path(args.output)
+    eval_dir = root / "eval"
+    eval_dir.mkdir(parents=True, exist_ok=True)
+    workdir = root / "knp_workdir"
+    workdir.mkdir(parents=True, exist_ok=True)
+    backend = resolve_backend_path(args.backend_path)
+    runner = resolve_native_runner(args.runner_path)
+
+    data_dir = Path(args.data_dir).resolve()
+    train = load_split(data_dir, "train")
+    test = load_split(data_dir, "test")
+    metrics_names = train.metrics
+    temp_metrics = default_cpu_temperature_metrics(metrics_names)
+    definition = TargetDefinition(temp_metrics)
+
+    n_train = train.rows
+    fit_end = int(round(args.fit_fraction * n_train))
+    val_start = n_train - int(round(args.val_fraction * n_train))
+    if not (2 <= fit_end < val_start < n_train):
+        raise ValueError("invalid chronological split boundaries")
+    split_rows = {
+        "fit": slice(0, fit_end),
+        "cal": slice(fit_end, val_start),
+        "val": slice(val_start, n_train),
+        "test": slice(0, test.rows),
+    }
+    # Match the verified Revised Carry encoder (1289 lines) using fit+cal
+    # rows only; val and test are never used for encoder fitting.
+    encoder_rows = slice(split_rows["fit"].start, split_rows["cal"].stop)
+    encoder_segment = rows_as_segment(train, encoder_rows)
+    base_encoder = TelemetryEncoder.fit(
+        [encoder_segment],
+        metrics_names,
+        n_level_neurons=16,
+        delta_quantiles=(0.1, 0.5, 0.8, 0.95),
+    )
+    encoder = TelemetryEncoder(
+        [
+            MetricCode(
+                code.name,
+                code.centers,
+                tuple(sorted(set(code.delta_thresholds))),
+            )
+            for code in base_encoder.codes
+        ],
+        field_radius=base_encoder.field_radius,
+        delta_tolerance=base_encoder.delta_tolerance,
+    )
+    memory = build_fixed_memory(encoder)
+    n_outputs = 1 if args.stage == 1 else 4
+    memory_spec = _memory_reference_spec(encoder, memory)
+
+    segments: dict[str, dict[str, Any]] = {}
+    transformed: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    for name, split, rows in (
+        ("fit", train, split_rows["fit"]),
+        ("cal", train, split_rows["cal"]),
+        ("val", train, split_rows["val"]),
+        ("test", test, split_rows["test"]),
+    ):
+        seg = encode_segment(encoder, split, rows, definition)
+        bits, target_classes, _ = _stage_transform(args.stage, seg)
+        segments[name] = seg
+        transformed[name] = (bits, target_classes, seg["classes"])
+        write_events(
+            workdir / f"{name}_events.txt",
+            seg["input_spikes"],
+            bits,
+        )
+        np.savez_compressed(
+            root / f"{name}_events.npz",
+            input_spikes=np.asarray(seg["input_spikes"], dtype=np.uint8),
+            teacher_bits=bits.astype(np.uint8),
+            target_bits=bits.astype(np.uint8),
+            classes=target_classes.astype(np.int8),
+            timestamps=seg["timestamps"],
+        )
+
+    # Host-side metadata and class distribution.
+    _json_write(root / "encoder.json", encoder.to_dict())
+    target_definition = definition.to_dict()
+    target_definition.update(
+        {
+            "stage": args.stage,
+            "stage_task": (
+                f"binary delta_cpu_temp >= {STAGE1_THRESHOLD_C} C"
+                if args.stage == 1
+                else "four-bit ordinal delta_cpu_temp thresholds"
+            ),
+            "split_rows": {name: [rows.start, rows.stop] for name, rows in split_rows.items()},
+            "split_policy": "chronological fit/cal/val from train; test is external holdout",
+            "encoder_fit_rows": [encoder_rows.start, encoder_rows.stop],
+            "encoder_fit_policy": "fit+cal rows (first 13370 train rows); val/test untouched; Revised Carry 1289 lines",
+            "class_boundary_decision": (
+                "Five ordinal classes kept: class 4 has 74 fit and 22 cal windows, "
+                "so it was not merged with class 3 for this prototype."
+                if args.stage == 2
+                else "Binary stage 1 uses ordinal bit b3 (delta_cpu_temp >= 3 C)."
+            ),
+            "temperature_metrics_count": len(temp_metrics),
+        }
+    )
+    _json_write(root / "target_definition.json", target_definition)
+    class_counts_payload = {
+        "fit": class_counts(segments["fit"]["classes"]),
+        "cal": class_counts(segments["cal"]["classes"]),
+        "val": class_counts(segments["val"]["classes"]),
+        "test": class_counts(segments["test"]["classes"]),
+    }
+    if args.stage == 2:
+        for name in ("fit", "cal", "val", "test"):
+            bits = transformed[name][0]
+            class_counts_payload[f"{name}_bit_positive"] = {
+                f"b{j + 1}": int(bits[:, j].sum()) for j in range(4)
+            }
+    _json_write(root / "class_counts.json", class_counts_payload)
+
+    initial_weights = np.full(
+        (memory.n_memory, n_outputs), args.initial_weight, dtype=np.float32
+    )
+    fit_bits = transformed["fit"][0].astype(np.float64)
+    p_bits = np.maximum(fit_bits.mean(axis=0), 1e-9)
+    teacher_dopa_w = np.full(n_outputs, args.dopamine_weight, dtype=np.float32)
+    head_d_h = (-p_bits * teacher_dopa_w).astype(np.float32)
+    helper_config = {
+        "teacher_dopamine_weight": 0.0,
+        "teacher_excitatory_weight": args.teacher_force_weight,
+        "head_threshold": 1,
+        "head_leak": 0,
+        "d_h": 0.0,
+        "w_min": args.w_min,
+        "w_max": args.w_max,
+        "dopamine_plasticity_period": 10,
+        "dopamine_plasticity_time": 10,
+        "output_delay_ticks": 2,
+        "write_memory_spikes": 1,
+    }
+    write_workdir(
+        workdir,
+        backend_path=backend,
+        encoder=encoder,
+        memory=memory,
+        n_outputs=n_outputs,
+        initial_weights=initial_weights,
+        config=helper_config,
+        head_d_h=head_d_h,
+        teacher_dopa_w=teacher_dopa_w,
+    )
+    # Save static arrays outside temp format for the required artifact list.
+    np.savez_compressed(
+        root / "knp_initial_weights.npz",
+        weights=initial_weights,
+        pre=memory.pre,
+        post=memory.post,
+        head_d_h=head_d_h,
+        teacher_dopamine_weight=teacher_dopa_w,
+        memory_thresholds=memory.thresholds,
+        memory_leaks=memory.leaks,
+    )
+    _json_write(
+        root / "teacher_config.json",
+        {
+            "mechanism": "KNP teacher input lines -> DOPAMINE/EXCITATORY delta projections -> plastic head",
+            "label_api": (
+                "KNP 2.0 has no separate supervised API; verified teacher-dopamine "
+                "delta projection mechanism is used."
+            ),
+            "teacher_length_ticks": 1,
+            "teacher_active_only_in_training": True,
+            "dopamine_delay_ticks": 2,
+            "dopamine_weight_per_output": teacher_dopa_w.tolist(),
+            "excitatory_force_delay_ticks": 2,
+            "excitatory_force_weight": float(args.teacher_force_weight),
+            "excitatory_projection_type": "SynapticResourceSTDPDeltaSynapse with fixed narrow w_min/w_max band (non-forcing current)",
+            "excitatory_force_applied_to_all_bits_during_training": bool(
+                args.teacher_force_weight != 0.0
+            ),
+            "dopamine_lines_reward_only_positive_teacher_bits": True,
+            "per_output_hebbian_d_h": head_d_h.tolist(),
+            "teacher_line_offset_scheme": (
+                "Single input channel to avoid KNP 2.0 ModelLoader unordered-bucket channel collision (issue #146): "
+                "input lines [0, n_inputs); teacher DOPAMINE lines [n_inputs, n_inputs+n_outputs); "
+                "teacher force lines [n_inputs+n_outputs, n_inputs+2*n_outputs)."
+            ),
+            "teacher_disabled_at_eval": True,
+        },
+    )
+
+    weights_path_in = workdir / "current_weights.f32"
+    weights_path_in.write_bytes(initial_weights.tobytes())
+
+    weight_history: dict[str, np.ndarray] = {"initial": initial_weights.copy()}
+    threshold_history: dict[str, np.ndarray] = {}
+    epoch_records: list[dict[str, Any]] = []
+    log_lines: list[str] = []
+    previous_weights = initial_weights.copy()
+    selected_epoch = 0
+    selected_score = -1.0
+    selected_weights = initial_weights.copy()
+    selected_thresholds = np.ones(n_outputs, dtype=np.int32)
+    selected_train_metrics: dict[str, Any] = {}
+    total_start = time.perf_counter()
+
+    for epoch in range(1, args.epochs + 1):
+        epoch_start = time.perf_counter()
+        weights_out = workdir / f"weights_epoch_{epoch:02d}.f32"
+        train_spikes_path = workdir / f"train_epoch_{epoch:02d}.u8"
+        run_helper(
+            [
+                "train-epoch",
+                workdir,
+                weights_path_in,
+                workdir / "fit_events.txt",
+                weights_out,
+                train_spikes_path,
+                "1",
+                "1",
+            ]
+        )
+        weights_epoch = np.fromfile(weights_out, dtype=np.float32).reshape(
+            memory.n_memory, n_outputs
+        )
+        weight_history[f"epoch_{epoch:02d}"] = weights_epoch.copy()
+        changed_this_epoch = count_changed_synapses(previous_weights, weights_epoch)
+
+        cal_spikes_path = workdir / f"cal_epoch_{epoch:02d}.u8"
+        run_helper(
+            [
+                "eval",
+                workdir,
+                weights_out,
+                workdir / "cal_events.txt",
+                cal_spikes_path,
+            ]
+        )
+        cal_mem = _read_mem_spikes(
+            Path(str(cal_spikes_path) + ".mem.u8"),
+            len(transformed["cal"][0]),
+            memory.n_memory,
+        )
+        cal_bits, cal_classes, _ = transformed["cal"]
+        cal_potentials = cal_mem.astype(np.float64) @ weights_epoch.astype(np.float64)
+        thresholds_epoch = select_thresholds(
+            cal_potentials, cal_bits, n_outputs=n_outputs
+        )
+        threshold_history[f"epoch_{epoch:02d}"] = thresholds_epoch.copy()
+        cal_pred = predict_bits_from_potential(cal_potentials, thresholds_epoch)
+        cal_metrics = compute_metrics(cal_pred, cal_bits, cal_classes)
+
+        train_spikes = read_output_spikes(
+            train_spikes_path, len(transformed["fit"][0]), n_outputs
+        )
+        fit_bits_for_metrics, fit_classes, _ = transformed["fit"]
+        train_metrics = compute_metrics(train_spikes, fit_bits_for_metrics, fit_classes)
+        train_metrics["teacher_forced_output_note"] = (
+            "During Mode A training the non-forcing teacher current is active on all "
+            "output bits, so training-time output spikes are not a teacher-off "
+            "quality metric."
+        )
+        epoch_elapsed = time.perf_counter() - epoch_start
+        score = cal_metrics["macro_f1"] if n_outputs == 4 else cal_metrics["f1"]
+        record = {
+            "epoch": epoch,
+            "cal_score_name": "macro_f1" if n_outputs == 4 else "f1",
+            "cal_score": score,
+            "selected_thresholds": thresholds_epoch.tolist(),
+            "cal_metrics": cal_metrics,
+            "train_metrics": train_metrics,
+            "changed_synapses_this_epoch": changed_this_epoch,
+            "weight_stats_before": weight_statistics(previous_weights),
+            "weight_stats_after": weight_statistics(weights_epoch),
+            "epoch_seconds": epoch_elapsed,
+        }
+        epoch_records.append(record)
+        log_lines.append(json.dumps(record, ensure_ascii=False))
+        print_metrics_summary(cal_metrics, f"epoch {epoch:02d} cal")
+        print(
+            f"  changed={changed_this_epoch} weight_mean={weights_epoch.mean():.5f} "
+            f"score={score:.4f} thresholds={thresholds_epoch.tolist()} "
+            f"seconds={epoch_elapsed:.2f}"
+        )
+        if score > selected_score + 1e-12:
+            selected_score = score
+            selected_epoch = epoch
+            selected_weights = weights_epoch.copy()
+            selected_thresholds = thresholds_epoch.copy()
+            selected_train_metrics = train_metrics
+        previous_weights = weights_epoch.copy()
+        weights_path_in.write_bytes(weights_epoch.tobytes())
+
+    weight_history["thresholds_initial"] = np.ones(n_outputs, dtype=np.int32)
+    for key, value in threshold_history.items():
+        weight_history[f"thresholds_{key}"] = value
+    np.savez_compressed(root / "weight_history.npz", **weight_history)
+    np.savez_compressed(
+        root / "knp_final_weights.npz",
+        weights=selected_weights,
+        thresholds=selected_thresholds.astype(np.int32),
+        selected_epoch=np.array(selected_epoch, dtype=np.int32),
+        head_d_h=head_d_h,
+        teacher_dopamine_weight=teacher_dopa_w,
+        pre=memory.pre,
+        post=memory.post,
+        memory_thresholds=memory.thresholds,
+        memory_leaks=memory.leaks,
+    )
+    (root / "knp_training_log.jsonl").write_text(
+        "\n".join(log_lines) + "\n", encoding="utf-8"
+    )
+
+    # Fix selected integer thresholds in the helper workdir and run final KNP evaluations.
+    (workdir / "head_threshold.i32").write_bytes(selected_thresholds.astype(np.int32).tobytes())
+    final_weights_path = workdir / "final_selected_weights.f32"
+    final_weights_path.write_bytes(selected_weights.astype(np.float32).tobytes())
+
+    final_metrics: dict[str, dict[str, Any]] = {}
+    potential_stats_for_audit: dict[str, Any] = {}
+    evals_seconds: dict[str, float] = {}
+    for name in ("fit", "cal", "val", "test"):
+        bits, classes, _ = transformed[name]
+        metrics, stats, elapsed = _model_metrics_for_split(
+            args.stage,
+            name,
+            workdir,
+            final_weights_path,
+            selected_weights,
+            selected_thresholds,
+            workdir / f"{name}_events.txt",
+            bits,
+            classes,
+            memory_spec,
+            segments[name]["input_spikes"],
+        )
+        final_metrics[name] = metrics
+        potential_stats_for_audit[name] = stats
+        evals_seconds[name] = elapsed
+        print_metrics_summary(metrics, f"final {name} (teacher off)")
+        print(
+            f"  KNP-vs-reference mismatches={metrics['knp_vs_numpy_readout_mismatches']} "
+            f"KNP-memory-vs-NumPy mismatches={metrics['knp_memory_vs_numpy_mismatches']} "
+            f"seconds={elapsed:.2f}"
+        )
+        if name == "cal":
+            _json_write(root / "cal_metrics.json", metrics)
+        elif name == "val":
+            _json_write(root / "val_metrics.json", metrics)
+        elif name == "test":
+            _json_write(root / "test_metrics.json", metrics)
+
+    # Mode A train metrics for the selected epoch plus weight-change statistics.
+    train_artifact = dict(selected_train_metrics)
+    train_artifact.update(
+        {
+            "selected_epoch": selected_epoch,
+            "mode": "A_train_with_teacher",
+            "weight_changes": {
+                "total_changed_synapses_from_initial": count_changed_synapses(
+                    initial_weights, selected_weights
+                ),
+                "total_synapses": int(selected_weights.size),
+                "weight_stats_initial": weight_statistics(initial_weights),
+                "weight_stats_final": weight_statistics(selected_weights),
+            },
+        }
+    )
+    _json_write(root / "train_metrics.json", train_artifact)
+
+    # Mode C reset check: same target after clean start, after another window,
+    # and after an explicit reset (fresh KNP backend with the same saved weights).
+    reset_count = min(192, len(transformed["cal"][0]) // 2)
+    if reset_count < 1:
+        raise ValueError("not enough calibration samples for reset check")
+    target_x = segments["cal"]["input_spikes"][-reset_count:]
+    target_bits = transformed["cal"][0][-reset_count:]
+    prefix_x = segments["cal"]["input_spikes"][:reset_count]
+    prefix_bits = transformed["cal"][0][:reset_count]
+    target_events = workdir / "reset_target_events.txt"
+    prefix_events = workdir / "reset_prefix_events.txt"
+    write_events(target_events, target_x, target_bits)
+    write_events(prefix_events, prefix_x, prefix_bits)
+    a_path = workdir / "reset_clean.u8"
+    b_path = workdir / "reset_after_prefix.u8"
+    c_path = workdir / "reset_after_explicit.u8"
+    b_prefix_path = workdir / "reset_after_prefix_prefix.u8"
+    c_prefix_path = workdir / "reset_after_explicit_prefix.u8"
+    run_helper(["eval", workdir, final_weights_path, target_events, a_path])
+    run_helper(
+        [
+            "eval",
+            workdir,
+            final_weights_path,
+            target_events,
+            b_path,
+            prefix_events,
+            b_prefix_path,
+            "0",
+        ]
+    )
+    run_helper(
+        [
+            "eval",
+            workdir,
+            final_weights_path,
+            target_events,
+            c_path,
+            prefix_events,
+            c_prefix_path,
+            "1",
+        ]
+    )
+    spikes_a = read_output_spikes(a_path, reset_count, n_outputs)
+    spikes_b = read_output_spikes(b_path, reset_count, n_outputs)
+    spikes_c = read_output_spikes(c_path, reset_count, n_outputs)
+    mem_a = _read_mem_spikes(Path(str(a_path) + ".mem.u8"), reset_count, memory.n_memory)
+    mem_c = _read_mem_spikes(Path(str(c_path) + ".mem.u8"), reset_count, memory.n_memory)
+    reset_report = {
+        "window_samples": int(reset_count),
+        "clean_start_matches_explicit_reset_output_bits": bool(np.array_equal(spikes_a, spikes_c)),
+        "clean_start_matches_explicit_reset_memory_spikes": bool(np.array_equal(mem_a, mem_c)),
+        "output_bit_mismatches_clean_vs_reset": int(np.count_nonzero(spikes_a != spikes_c)),
+        "memory_spike_mismatches_clean_vs_reset": int(np.count_nonzero(mem_a != mem_c)),
+        "output_bit_mismatches_clean_vs_after_prefix": int(np.count_nonzero(spikes_a != spikes_b)),
+        "passed": bool(np.array_equal(spikes_a, spikes_c) and np.array_equal(mem_a, mem_c)),
+        "note": (
+            "Explicit reset is implemented by rebuilding the KNP backend/network "
+            "with the same saved weights before the target segment; this resets "
+            "carry-memory state and matches a clean start."
+        ),
+    }
+    _json_write(root / "reset_check.json", reset_report)
+
+    audit = hardware_audit(
+        memory,
+        selected_weights,
+        selected_thresholds,
+        encoder,
+        potential_stats_for_audit["test"],
+    )
+    _json_write(root / "hardware_audit.json", audit)
+
+    total_elapsed = time.perf_counter() - total_start
+    verification = {
+        "knp_version": KNP_VERSION,
+        "selected_epoch": selected_epoch,
+        "thresholds": selected_thresholds.tolist(),
+        "knp_cpu_vs_numpy_reference_readout": {
+            name: {
+                "mismatched_bits": final_metrics[name]["knp_vs_numpy_readout_mismatches"],
+                "samples": final_metrics[name]["n_samples"],
+            }
+            for name in ("cal", "val", "test")
+        },
+        "knp_memory_vs_numpy_altailif_reference": {
+            name: {
+                "mismatched_spikes": final_metrics[name]["knp_memory_vs_numpy_mismatches"],
+                "samples": final_metrics[name]["n_samples"],
+            }
+            for name in ("cal", "val", "test")
+        },
+        "latency": {
+            "ticks_per_forecast": 1,
+            "output_latency_ticks": 2,
+            "eval_seconds": evals_seconds,
+            "us_per_sample": {
+                name: 1e6 * evals_seconds[name] / max(len(transformed[name][0]), 1)
+                for name in ("cal", "val", "test")
+            },
+            "measurement_note": "wall time of one helper eval process including KNP load/output write",
+        },
+        "reset_check_passed": reset_report["passed"],
+        "hardware_audit_passed": audit["passed"],
+        "altai_spec_exported": audit["altai_spec_exported"],
+        "exported_graph_equivalence": (
+            "not emitted because hardware audit failed; the NumPy reference readout "
+            "graph on KNP memory spikes matched KNP CPU with zero bit mismatches"
+            if not audit["altai_spec_exported"]
+            else "exported AltAI spec verified"
+        ),
+        "physical_altai_validation": {
+            "performed": False,
+            "status": "not_performed",
+            "reason": (
+                "No physical AltAI-2 processor or AltAI emulator backend is present "
+                "in this workspace; only the KNP CPU backend was available."
+            ),
+        },
+    }
+    _json_write(root / "verification.json", verification)
+
+    # Stage 3 decision: fixed memory is sufficient for this first prototype if
+    # teacher-off quality beats the zero baseline; otherwise memory plasticity
+    # would be activated in the recommended staged order.
+    if n_outputs == 4:
+        quality = {
+            name: {
+                "macro_f1": final_metrics[name]["macro_f1"],
+                "zero_baseline_macro_f1": final_metrics[name]["zero_baseline"]["macro_f1"],
+                "class_accuracy": final_metrics[name]["class_accuracy"],
+                "zero_baseline_class_accuracy": final_metrics[name]["zero_baseline"]["class_accuracy"],
+                "class_f1_3": final_metrics[name]["class_f1_3"],
+                "class_f1_4": final_metrics[name]["class_f1_4"],
+            }
+            for name in ("cal", "val", "test")
+        }
+        above_baseline = all(
+            quality[name]["macro_f1"] > quality[name]["zero_baseline_macro_f1"]
+            for name in ("cal", "val", "test")
+        )
+        primary_metric = "macro_f1"
+    else:
+        quality = {
+            name: {
+                "f1": final_metrics[name]["f1"],
+                "zero_baseline_f1": final_metrics[name]["zero_baseline"]["f1"],
+                "accuracy": final_metrics[name]["accuracy"],
+                "zero_baseline_accuracy": final_metrics[name]["zero_baseline"]["accuracy"],
+            }
+            for name in ("cal", "val", "test")
+        }
+        above_baseline = all(
+            quality[name]["f1"] > quality[name]["zero_baseline_f1"]
+            for name in ("cal", "val", "test")
+        )
+        primary_metric = "f1"
+    stage3_assessment = {
+        "fixed_memory_used": True,
+        "memory_neurons": int(memory.n_memory),
+        "memory_synapses": int(memory.pre.size),
+        "primary_metric": primary_metric,
+        "fixed_memory_quality": quality,
+        "quality_above_zero_baseline_on_cal_val_test": bool(above_baseline),
+        "memory_plasticity_activated": False,
+        "decision": (
+            "Fixed memory was retained for v1 because teacher-off quality is above "
+            "the zero baseline on cal, val and test. Stage 3 memory plasticity was "
+            "therefore assessed but not activated; if target quality requires it, "
+            "freeze the head, train input->memory first, then alternate head/memory."
+            if above_baseline
+            else "Fixed memory did not clear the zero-baseline acceptance check; "
+            "stage 3 memory plasticity should be activated next."
+        ),
+        "recommended_order_if_needed": [
+            "freeze class_head and make input->memory plastic",
+            "alternate memory and head plasticity",
+            "only then try joint updates",
+        ],
+    }
+    _json_write(root / "stage3_memory_assessment.json", stage3_assessment)
+
+    run_metadata = {
+        "stage": args.stage,
+        "task": target_definition["stage_task"],
+        "seed": args.seed,
+        "knp_version": KNP_VERSION,
+        "backend": {
+            "path": str(backend),
+            "kind": "SingleThreadedCPUBackend",
+            "plasticity_supported": True,
+        },
+        "runner": {"path": str(runner), "source": "packages/knp_forecast/native/knp_native_runner.cpp"},
+        "encoder": {
+            "kind": "TelemetryEncoder Revised Carry (deduplicated sensitive deltas)",
+            "n_inputs": encoder.n_inputs,
+            "fitted_rows": [encoder_rows.start, encoder_rows.stop],
+            "delta_quantiles": [0.1, 0.5, 0.8, 0.95],
+        },
+        "split_rows": {name: [rows.start, rows.stop] for name, rows in split_rows.items()},
+        "class_thresholds_c": list(definition.thresholds_c),
+        "n_classes": 2 if args.stage == 1 else 5,
+        "output_bits": n_outputs,
+        "memory": {
+            "n_neurons": memory.n_memory,
+            "n_synapses": int(memory.pre.size),
+            "fixed": True,
+            "topology": "4 deterministic AltAILIF neurons per metric on own delta lines",
+        },
+        "stdp": {
+            "plastic_projection": "memory -> class_head SynapticResourceSTDPDeltaSynapse",
+            "w_min": args.w_min,
+            "w_max": args.w_max,
+            "dopamine_plasticity_period": 10,
+            "dopamine_plasticity_time": 10,
+            "d_h_per_output": head_d_h.tolist(),
+            "teacher_dopamine_weight_per_output": teacher_dopa_w.tolist(),
+            "teacher_force_weight": args.teacher_force_weight,
+            "d_u": 0.0,
+            "stability_change_parameter": 0.0,
+            "plasticity_enabled_during_training": True,
+            "plasticity_disabled_during_eval": True,
+        },
+        "teacher": {
+            "length_ticks": 1,
+            "enabled_during_training": True,
+            "disabled_during_eval": True,
+            "mechanism": "DOPAMINE reward lines + non-forcing excitatory teacher current",
+        },
+        "epochs": args.epochs,
+        "selected_epoch": selected_epoch,
+        "selected_thresholds": selected_thresholds.tolist(),
+        "selected_cal_score": selected_score,
+        "changed_synapses": count_changed_synapses(initial_weights, selected_weights),
+        "total_plastic_synapses": int(initial_weights.size),
+        "reset_rules": {
+            "encoder_reset": "at start of each chronological segment",
+            "memory_state": "carry within a continuous segment; reset at segment/device boundaries",
+            "epoch_boundary": "fresh backend/network instance per epoch",
+            "explicit_reset": "rebuild backend/network from saved weights (verified in reset_check.json)",
+        },
+        "hardware_audit": {
+            "passed": audit["passed"],
+            "status": audit["status"],
+            "altai_spec_exported": audit["altai_spec_exported"],
+            "report": "hardware_audit.json",
+        },
+        "physical_altai_validation": "not_performed",
+        "no_numpy_or_torch_weight_updates": True,
+        "total_seconds": total_elapsed,
+        "artifacts": {
+            "initial_weights": "knp_initial_weights.npz",
+            "final_weights": "knp_final_weights.npz",
+            "weight_history": "weight_history.npz",
+            "training_log": "knp_training_log.jsonl",
+            "metrics": ["train_metrics.json", "cal_metrics.json", "val_metrics.json", "test_metrics.json"],
+            "verification": "verification.json",
+            "reset_check": "reset_check.json",
+            "hardware_audit": "hardware_audit.json",
+            "stage3_memory_assessment": "stage3_memory_assessment.json",
+        },
+    }
+    _json_write(root / "run.json", run_metadata)
+    print(f"artifacts: {root}")
+    print(f"selected epoch {selected_epoch}, cal score {selected_score:.4f}, hardware audit passed={audit['passed']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

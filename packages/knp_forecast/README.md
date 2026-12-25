@@ -52,6 +52,37 @@ KNP, датасеты и сохранённые прогоны не входят
 
 Для онлайн-инференса CPU-модели используйте отдельный [HTTP-сервис KNP](../../knp_inference/README.md).
 
+## Нативное обучение классификатора силы нагрева в KNP CPU
+
+План и ограничения: [docs/knp_native_classifier_training_plan.md](../../docs/knp_native_classifier_training_plan.md).
+Отчёт по этапам 0–5: [docs/knp_native_classifier_report.md](../../docs/knp_native_classifier_report.md).
+
+Пластичные веса `memory -> class_head` изменяются внутри KNP CPU backend. Хостовый Python готовит события, выбирает целочисленные пороги головы на `fit/cal` и считает метрики; C++ helper только создаёт/загружает сеть KNP, подаёт спайки и читает состояние через KNP API. Сборка helper и описание режимов: [native/README.md](native/README.md).
+
+```bash
+packages/knp_forecast/native/build.sh
+
+# Этап 0: минимальная проверка пластичности KNP
+.venv-knp/bin/python packages/knp_forecast/src/run_native_stage0.py \
+  --output runs/knp_native_stage0
+
+# Этап 1: бинарный порог delta_cpu_temp >= 3 C
+.venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
+  --stage 1 --output runs/knp_native_classifier_stage1 --epochs 5
+
+# Этап 2: четыре ordinal-бита 0.5/1.5/3/6 C
+.venv-knp/bin/python packages/knp_forecast/src/train_native_classifier.py \
+  --stage 2 --output runs/knp_native_classifier_stage2 --epochs 5
+```
+
+Каждый прогон сохраняет `run.json`, `target_definition.json`, `encoder.json`,
+`class_counts.json`, `teacher_config.json`, `knp_initial_weights.npz`,
+`knp_final_weights.npz`, `weight_history.npz`, `train/cal/val_metrics.json`,
+`knp_training_log.jsonl`, `reset_check.json`, `hardware_audit.json`,
+`verification.json` и `stage3_memory_assessment.json`. `altai_spec.npz`
+намеренно не создаётся, пока аппаратный аудит не проходит: нативные веса KNP
+CPU остаются float и требуют отдельной аппаратной калибровки.
+
 ## Тесты
 
 ```bash

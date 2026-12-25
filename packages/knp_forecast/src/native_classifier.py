@@ -1,21 +1,30 @@
-"""Native KNP classifier scaffold for CPU learning.
+"""Native KNP CPU classifier helpers for the CPU heating-force task.
 
-The module keeps data preparation and the fixed 84-metric memory topology in
-Python, while the trainable ``memory -> class_head`` projection is created as
-a KNP ``SynapticResourceSTDPDeltaSynapseProjection``.  It deliberately does
-not claim supervised learning: KNP 2.0 exposes STDP and dopamine/resource
-parameters, but no label channel in the installed Python API.  The teacher
-stream is therefore serialized and scheduled by the caller as an experiment
-boundary until the label-aware mechanism is confirmed.
+The trainable ``memory -> class_head`` projection, the teacher-driven synaptic
+resource updates and all spike routing are executed by KNP's single-threaded
+CPU backend.  Python prepares host-encoded input events, writes a sparse network
+description for the C++ helper, selects integer output thresholds on fit/cal,
+and computes metrics.  It never updates KNP plastic weights itself.
+
+KNP 2.0 has no separate supervised-learning API.  The verified label-aware
+mechanism is a teacher population (or input channel lines) connected to the
+plastic head with ordinary delta projections using ``OutputType.DOPAMINE`` and
+``OutputType.EXCITATORY``.  The helper uses that mechanism, locks learning
+during validation/test, and reads trained weights back through
+``knp::framework::synchronization::get_network_copy``.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
-from dataclasses import dataclass
+import subprocess
+import tempfile
+import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -28,6 +37,15 @@ ORDINAL_NAMES = (
     "moderate heating",
     "strong heating",
     "very strong heating",
+)
+STAGE1_THRESHOLD_C = 3.0
+KNP_VERSION = "2.0.0"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_BACKEND = REPO_ROOT / "docker/runtime/bin/libknp-cpu-single-threaded-backend.so.2.0.0"
+DEFAULT_NATIVE_RUNNER = REPO_ROOT / "build/native/knp_native_runner"
+DEFAULT_EXTRA_LIB_DIR = Path(
+    "/home/gintoki/.gemini/antigravity/brain/926d0167-6ec0-4c31-9f53-50bc11c57b6c/"
+    "scratch/apt_libs/rootfs/usr/lib/x86_64-linux-gnu"
 )
 
 
@@ -59,16 +77,41 @@ class TargetDefinition:
             "aggregation": self.aggregation,
             "horizon_minutes": self.horizon_minutes,
             "classes": [
-                {"id": i, "name": name}
+                {
+                    "id": i,
+                    "name": name,
+                    "lower_c": None if i == 0 else self.thresholds_c[i - 1],
+                    "upper_c": None if i == len(ORDINAL_NAMES) - 1 else self.thresholds_c[i],
+                }
                 for i, name in enumerate(ORDINAL_NAMES)
             ],
         }
 
 
-def cpu_temperature(values: np.ndarray, metrics: tuple[str, ...], names: tuple[str, ...]) -> np.ndarray:
+def default_cpu_temperature_metrics(metrics: Sequence[str]) -> tuple[str, ...]:
+    """Select CPU core temperature sensors from the 84-metric dataset.
+
+    GPU core temperatures are deliberately excluded: the task is heating of the
+    CPU, and the dataset has dedicated ``p0_core*_temp`` and ``p1_core*_temp``
+    CPU sensor columns.
+    """
+    selected = tuple(
+        m
+        for m in metrics
+        if (m.startswith("p0_core") or m.startswith("p1_core")) and m.endswith("_temp")
+    )
+    if not selected:
+        raise ValueError("no CPU core temperature metrics found")
+    return selected
+
+
+def cpu_temperature(
+    values: np.ndarray, metrics: Sequence[str], names: Sequence[str]
+) -> np.ndarray:
     """Aggregate available CPU temperature columns row by row."""
     values = np.asarray(values, dtype=np.float64)
-    positions = [metrics.index(name) for name in names]
+    metric_list = list(metrics)
+    positions = [metric_list.index(name) for name in names]
     selected = values[:, positions]
     valid = np.isfinite(selected)
     count = valid.sum(axis=1)
@@ -78,12 +121,20 @@ def cpu_temperature(values: np.ndarray, metrics: tuple[str, ...], names: tuple[s
     return total / count
 
 
-def make_target(values: np.ndarray, metrics: tuple[str, ...], definition: TargetDefinition) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return temperature, next minute delta and class/teacher labels."""
+def make_target(
+    values: np.ndarray,
+    metrics: Sequence[str],
+    definition: TargetDefinition,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return temperature, next-minute delta and class/teacher labels."""
     temperature = cpu_temperature(values, metrics, definition.temperature_metrics)
     delta = temperature[1:] - temperature[:-1]
-    classes = np.searchsorted(np.asarray(definition.thresholds_c), delta, side="right").astype(np.int8)
-    teacher = np.stack([delta >= threshold for threshold in definition.thresholds_c], axis=1)
+    classes = np.searchsorted(
+        np.asarray(definition.thresholds_c), delta, side="right"
+    ).astype(np.int8)
+    teacher = np.stack(
+        [delta >= threshold for threshold in definition.thresholds_c], axis=1
+    ).astype(np.uint8)
     return temperature, classes, teacher
 
 
@@ -115,12 +166,18 @@ def save_training_package(
     *,
     split: str = "train",
 ) -> None:
-    """Persist the host side package consumed by native KNP training."""
+    """Persist the host-side package consumed by native KNP training."""
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    (output / "encoder.json").write_text(json.dumps(encoder.to_dict(), indent=2) + "\n")
-    (output / "target_definition.json").write_text(json.dumps(definition.to_dict(), indent=2) + "\n")
-    (output / "class_counts.json").write_text(json.dumps(class_counts(classes), indent=2) + "\n")
+    (output / "encoder.json").write_text(
+        json.dumps(encoder.to_dict(), indent=2) + "\n", encoding="utf-8"
+    )
+    (output / "target_definition.json").write_text(
+        json.dumps(definition.to_dict(), indent=2) + "\n", encoding="utf-8"
+    )
+    (output / "class_counts.json").write_text(
+        json.dumps(class_counts(classes), indent=2) + "\n", encoding="utf-8"
+    )
     np.savez_compressed(
         output / f"{split}_events.npz",
         input_spikes=np.asarray(input_spikes, dtype=np.uint8),
@@ -129,157 +186,565 @@ def save_training_package(
     )
 
 
-def prepare_native_events(split: Any, rows: slice, definition: TargetDefinition) -> dict[str, Any]:
-    """Prepare chronological events from the repository's ``forecast_data.Split``.
+def encode_segment(
+    encoder: TelemetryEncoder,
+    split: Any,
+    rows: slice,
+    definition: TargetDefinition,
+) -> dict[str, Any]:
+    """Encode one continuous chronological segment and build pair labels.
 
-    Encoder fitting is restricted to ``rows``. The final input minute has no
-    target and is dropped, so every saved input row has exactly one teacher
-    label for the following minute.
+    The encoder and KNP memory are reset at the segment start.  The last row has
+    no target inside the segment, so input rows and labels both have
+    ``len(segment) - 1`` entries.
     """
-    from telemetry_encoder import TelemetryEncoder
-    from forecast_data import encode_split, rows_as_segment
-
     start, stop, _ = rows.indices(split.rows)
     if stop - start < 2:
         raise ValueError("native training segment needs at least two minutes")
-    fit_segment = rows_as_segment(split, rows)
-    encoder = TelemetryEncoder.fit([fit_segment], split.metrics)
-    all_spikes = encode_split(encoder, split)
+    encoder.reset()
+    spikes = np.zeros((stop - start, encoder.n_inputs), dtype=np.uint8)
     values = split.values[start:stop]
-    _, classes, teacher_bits = make_target(values, split.metrics, definition)
+    timestamps = split.timestamps[start:stop]
+    for local_t, row in enumerate(values):
+        sample = dict(zip(split.metrics, row.tolist()))
+        spikes[local_t, encoder.encode(sample)] = 1
+    encoder.reset()
+    temperature, classes, teacher_bits = make_target(
+        values, split.metrics, definition
+    )
     return {
-        "encoder": encoder,
-        "input_spikes": all_spikes[start : stop - 1],
+        "input_spikes": spikes[:-1],
         "classes": classes,
         "teacher_bits": teacher_bits,
-        "timestamps": split.timestamps[start : stop - 1],
+        "temperature": temperature,
+        "timestamps": timestamps[:-1],
     }
 
 
-def _knp_imports() -> tuple[Any, ...]:
-    try:
-        from knp.base_framework import BackendLoader, Model, ModelExecutor, Network
-        # AltAILIFPopulation and the STDP AltAILIF population are only exposed
-        # by the private core module, not by knp.core (same as altai_hardware.py).
-        from knp.core._knp_python_framework_core import (
-            AltAILIFPopulation,
-            SynapticResourceSTDPAltAILIFNeuronPopulation,
-            SynapticResourceSTDPDeltaSynapseProjection,
-            UID,
-        )
-        from knp.neuron_traits import AltAILIFNeuronParameters
-        from knp.synapse_traits import (
-            OutputType,
-            SynapticResourceSTDPDeltaSynapseParameters,
-            SynapticResourceSTDPDeltaSynapseRule,
-        )
-    except ImportError as exc:
-        raise RuntimeError(
-            "KNP Python extension is not importable. Use the KNP runtime image "
-            "(ghcr.io/r0manb/datacenter-knp-runtime) or the .venv-knp interpreter "
-            "with LD_LIBRARY_PATH pointing at docker/runtime/bin and libboost_python."
-        ) from exc
-    return (
-        BackendLoader,
-        Model,
-        ModelExecutor,
-        Network,
-        SynapticResourceSTDPAltAILIFNeuronPopulation,
-        AltAILIFPopulation,
-        SynapticResourceSTDPDeltaSynapseProjection,
-        UID,
-        AltAILIFNeuronParameters,
-        OutputType,
-        SynapticResourceSTDPDeltaSynapseParameters,
-        SynapticResourceSTDPDeltaSynapseRule,
+def prepare_native_events(
+    split: Any, rows: slice, definition: TargetDefinition
+) -> dict[str, Any]:
+    """Prepare chronological events from the repository's ``forecast_data.Split``.
+
+    Encoder fitting is restricted to ``rows``.  This helper is kept for the
+    package API and uses the segment reset semantics above.
+    """
+    from forecast_data import rows_as_segment
+
+    fit_segment = rows_as_segment(split, rows)
+    encoder = TelemetryEncoder.fit([fit_segment], split.metrics)
+    segment = encode_segment(encoder, split, rows, definition)
+    segment["encoder"] = encoder
+    return segment
+
+
+@dataclass(frozen=True)
+class FixedMemory:
+    """Deterministic 336-neuron fixed memory layer (4 neurons per metric)."""
+
+    n_memory: int
+    thresholds: np.ndarray
+    leaks: np.ndarray
+    pre: np.ndarray
+    post: np.ndarray
+    weight: np.ndarray
+
+
+def build_fixed_memory(encoder: TelemetryEncoder) -> FixedMemory:
+    """Build the deterministic fixed input->memory projection.
+
+    Every metric has four AltAILIF memory neurons wired only to that metric's
+    own encoder delta lines (never level lines).  The four roles use fixed
+    integer weights with different signs to expose signed changes, absolute
+    change magnitude and strongest-threshold changes.  This topology is small
+    enough for AltAI fan-in and independent of target labels.
+    """
+    ups: list[list[int]] = []
+    downs: list[list[int]] = []
+    offset = 0
+    for code in encoder.codes:
+        n_level = len(code.centers)
+        n_delta = len(code.delta_thresholds)
+        ups.append([offset + n_level + i for i in range(n_delta)])
+        downs.append([offset + n_level + n_delta + i for i in range(n_delta)])
+        offset += code.size
+
+    pre: list[int] = []
+    post: list[int] = []
+    weight: list[int] = []
+    n_metrics = len(encoder.codes)
+    for m in range(n_metrics):
+        for role in range(4):
+            neuron = 4 * m + role
+            for i, line in enumerate(ups[m]):
+                if role == 0:
+                    w = 1
+                elif role == 1:
+                    w = 1
+                elif role == 2:
+                    w = -1
+                else:
+                    w = 2 if i == len(ups[m]) - 1 else 1
+                pre.append(line)
+                post.append(neuron)
+                weight.append(w)
+            for i, line in enumerate(downs[m]):
+                if role == 0:
+                    w = -1
+                elif role == 1:
+                    w = 1
+                elif role == 2:
+                    w = 1
+                else:
+                    w = -2 if i == len(downs[m]) - 1 else -1
+                pre.append(line)
+                post.append(neuron)
+                weight.append(w)
+
+    n_memory = 4 * n_metrics
+    return FixedMemory(
+        n_memory=n_memory,
+        thresholds=np.ones(n_memory, dtype=np.int32),
+        leaks=np.full(n_memory, -1, dtype=np.int32),
+        pre=np.asarray(pre, dtype=np.int32),
+        post=np.asarray(post, dtype=np.int32),
+        weight=np.asarray(weight, dtype=np.int32),
     )
 
 
-def build_native_head(
-    n_memory: int = 336,
-    n_outputs: int = 4,
+def runtime_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    env = os.environ.copy()
+    lib_dirs = [str(REPO_ROOT / "docker/runtime/bin")]
+    if DEFAULT_EXTRA_LIB_DIR.is_dir():
+        lib_dirs.append(str(DEFAULT_EXTRA_LIB_DIR))
+    existing = env.get("LD_LIBRARY_PATH", "")
+    if existing:
+        lib_dirs.extend(existing.split(":"))
+    env["LD_LIBRARY_PATH"] = ":".join(dict.fromkeys(lib_dirs))
+    if extra:
+        env.update(extra)
+    return env
+
+
+def resolve_backend_path(path: str | Path | None = None) -> Path:
+    if path is not None:
+        candidate = Path(path)
+    elif os.environ.get("KNP_CPU_BACKEND"):
+        candidate = Path(os.environ["KNP_CPU_BACKEND"])
+    else:
+        candidate = DEFAULT_BACKEND
+    if not candidate.is_file():
+        raise FileNotFoundError(f"KNP CPU backend not found: {candidate}")
+    return candidate
+
+
+def resolve_native_runner(path: str | Path | None = None) -> Path:
+    if path is not None:
+        candidate = Path(path)
+    elif os.environ.get("KNP_NATIVE_RUNNER"):
+        candidate = Path(os.environ["KNP_NATIVE_RUNNER"])
+    else:
+        candidate = DEFAULT_NATIVE_RUNNER
+    if not candidate.is_file():
+        build_script = REPO_ROOT / "packages/knp_forecast/native/build.sh"
+        subprocess.run([str(build_script)], check=True)
+    if not candidate.is_file():
+        raise FileNotFoundError(
+            f"KNP native runner not found: {candidate}; run {build_script}"
+        )
+    return candidate
+
+
+def run_helper(
+    args: Sequence[str | Path],
     *,
-    initial_weight: float = 1.0,
-    min_weight: float = -255.0,
-    max_weight: float = 255.0,
+    runner: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    runner = resolve_native_runner(runner)
+    result = subprocess.run(
+        [str(runner), *[str(a) for a in args]],
+        env=runtime_env(env),
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"KNP native helper failed ({result.returncode}): {args}\n"
+            f"stdout:\n{result.stdout[-2000:]}\nstderr:\n{result.stderr[-4000:]}"
+        )
+    return result
+
+
+def run_stage0_probe(
+    output_dir: str | Path,
+    *,
+    backend_path: str | Path | None = None,
+    runner_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Build a minimal KNP memory to plastic ordinal head network.
-
-    The exact constructor shape is checked at runtime because the Boost.Python
-    extension intentionally exposes incomplete signatures in its stubs.
-    """
-    if n_memory < 1 or n_outputs != 4:
-        raise ValueError("v1 expects a positive memory size and four outputs")
-    (
-        _BackendLoader, _Model, _ModelExecutor, Network,
-        PlasticPopulation, AltAILIFPopulation, PlasticProjection, UID, NeuronParameters,
-        OutputType, PlasticParameters, PlasticRule,
-    ) = _knp_imports()
-
-    def base_neuron(*, memory: bool) -> Any:
-        p = NeuronParameters()
-        p.activation_threshold = 1
-        p.potential_leak = -1 if memory else 0
-        p.potential_reset_value = 0
-        p.negative_activation_threshold = 32767
-        p.is_diff = False
-        p.is_reset = not memory
-        p.leak_rev = memory
-        p.saturate = True
-        p.do_not_save = not memory
-        p.potential = 0.0
-        return p
-
-    # The memory is deliberately fixed in v1. Only the output population and
-    # its incoming projection participate in native learning.
-    memory = AltAILIFPopulation(lambda i: base_neuron(memory=True), n_memory)
-    head = PlasticPopulation(lambda i: base_neuron(memory=False), n_outputs)
-    network = Network(UID())
-    network.add_population(memory)
-    network.add_population(head)
-
-    def synapse(index: int) -> tuple[Any, int, int]:
-        pre = index // n_outputs
-        post = index % n_outputs
-        try:
-            rule = PlasticRule(float(min_weight), float(max_weight), 0.0)
-            params = PlasticParameters(float(initial_weight), 1, rule, OutputType.EXCITATORY)
-        except Exception as exc:
-            raise RuntimeError(
-                "KNP 2.0 plastic synapse constructor differs from the expected "
-                "(weight, delay, rule, output_type) API"
-            ) from exc
-        return params, pre, post
-
-    projection = PlasticProjection(memory.uid, head.uid, synapse, n_memory * n_outputs)
-    network.add_projection(projection)
-    return {"network": network, "memory": memory, "head": head, "projection": projection}
-
-
-def projection_weights(projection: Any) -> np.ndarray:
-    """Read projection weights through the Boost.Python connection iterator."""
-    weights: list[float] = []
-    for connection in projection:
-        params = connection[0] if isinstance(connection, tuple) else connection
-        weights.append(float(params.weight))
-    return np.asarray(weights, dtype=np.float32)
-
-
-def native_api_report() -> dict[str, Any]:
-    """Report what the installed KNP wheel exposes for stage 0."""
-    report: dict[str, Any] = {
-        "knp_cpu_backend": os.environ.get("KNP_CPU_BACKEND"),
-        "plastic_population": "SynapticResourceSTDPAltAILIFNeuronPopulation",
-        "plastic_projection": "SynapticResourceSTDPDeltaSynapseProjection",
-        "learning_control": ["start_learning", "stop_learning"],
-        "label_channel": False,
-        "status": "plasticity_api_present_label_channel_unconfirmed",
-    }
-    try:
-        objects = build_native_head(n_memory=2)
-        report["projection_initial_weights"] = projection_weights(objects["projection"]).tolist()
-        report["construction"] = "ok"
-    except Exception as exc:  # runtime API diagnostics are part of the artifact
-        report["construction"] = "failed"
-        report["construction_error"] = f"{type(exc).__name__}: {exc}"
+    """Run the stage-0 minimal KNP plasticity probe and save its report."""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    backend = resolve_backend_path(backend_path)
+    report_path = out / "stage0_probe_raw.json"
+    result = run_helper(
+        ["probe", report_path, backend],
+        runner=Path(runner_path) if runner_path else None,
+    )
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    report["knp_version"] = KNP_VERSION
+    report["runner_stdout_tail"] = result.stdout.splitlines()[-1:] if result.stdout else []
+    report["note"] = (
+        "Stage 0 minimal network uses a 2-neuron memory and 2-neuron plastic "
+        "AltAILIF head with a teacher DOPAMINE projection. It is not a classifier."
+    )
+    (out / "stage0_report.json").write_text(
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
+    )
     return report
+
+
+def write_workdir(
+    directory: str | Path,
+    *,
+    backend_path: str | Path,
+    encoder: TelemetryEncoder,
+    memory: FixedMemory,
+    n_outputs: int,
+    initial_weights: np.ndarray,
+    config: Mapping[str, Any],
+    head_d_h: np.ndarray | None = None,
+    teacher_dopa_w: np.ndarray | None = None,
+    head_thresholds: np.ndarray | None = None,
+) -> Path:
+    """Write the sparse network description consumed by the C++ helper."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "memory_thr.i32").write_bytes(
+        np.asarray(memory.thresholds, dtype=np.int32).tobytes()
+    )
+    (directory / "memory_leak.i32").write_bytes(
+        np.asarray(memory.leaks, dtype=np.int32).tobytes()
+    )
+    (directory / "i2m_pre.i32").write_bytes(np.asarray(memory.pre, dtype=np.int32).tobytes())
+    (directory / "i2m_post.i32").write_bytes(np.asarray(memory.post, dtype=np.int32).tobytes())
+    (directory / "i2m_weight.f32").write_bytes(np.asarray(memory.weight, dtype=np.float32).tobytes())
+    weights = np.asarray(initial_weights, dtype=np.float32)
+    if weights.shape != (memory.n_memory, n_outputs):
+        raise ValueError(f"expected weights shape {(memory.n_memory, n_outputs)}, got {weights.shape}")
+    (directory / "w0.f32").write_bytes(weights.tobytes())
+    if head_d_h is not None:
+        (directory / "head_d_h.f32").write_bytes(np.asarray(head_d_h, dtype=np.float32).tobytes())
+    if teacher_dopa_w is not None:
+        (directory / "teacher_dopa_w.f32").write_bytes(
+            np.asarray(teacher_dopa_w, dtype=np.float32).tobytes()
+        )
+    if head_thresholds is not None:
+        (directory / "head_threshold.i32").write_bytes(
+            np.asarray(head_thresholds, dtype=np.int32).tobytes()
+        )
+    full_config = {
+        "backend_path": str(Path(backend_path)),
+        "n_inputs": encoder.n_inputs,
+        "n_memory": memory.n_memory,
+        "n_outputs": n_outputs,
+        "input_delay": 1,
+        "plastic_delay": 1,
+        "input_to_memory_delay": 1,
+        "teacher_dopamine_delay": 2,
+        "teacher_excitatory_delay": 2,
+        "memory_do_not_save": 0,
+        "memory_leak_rev": 1,
+        "memory_saturate": 1,
+        "head_leak_rev": 0,
+        "head_saturate": 1,
+        "head_do_not_save": 1,
+        "dopamine_plasticity_period": 10,
+        "dopamine_plasticity_time": 10,
+        "d_u": 0.0,
+        "stability": 0.0,
+        "stability_change_parameter": 0.0,
+        "isi_max": 10,
+        "synapse_sum_threshold_coefficient": 0.0,
+        "synaptic_resource_threshold": 1e30,
+        "resource_drain_coefficient": 0,
+        "write_memory_spikes": 1,
+    }
+    full_config.update(config)
+    (directory / "config.txt").write_text(
+        "\n".join(f"{key} {value}" for key, value in full_config.items()) + "\n",
+        encoding="utf-8",
+    )
+    return directory
+
+
+def write_events(path: str | Path, input_spikes: np.ndarray, teacher_bits: np.ndarray) -> None:
+    """Write one ``index... | bit...`` line per chronological sample."""
+    path = Path(path)
+    teacher_bits = np.asarray(teacher_bits, dtype=np.int64)
+    with path.open("w", encoding="utf-8") as handle:
+        for row, bits in zip(input_spikes, teacher_bits):
+            indices = np.flatnonzero(row)
+            handle.write(" ".join(map(str, indices.tolist())))
+            handle.write(" | ")
+            handle.write(" ".join(map(str, bits.tolist())))
+            handle.write("\n")
+
+
+def read_output_spikes(path: str | Path, n_samples: int, n_outputs: int) -> np.ndarray:
+    data = np.fromfile(path, dtype=np.uint8)
+    expected = n_samples * n_outputs
+    if data.size != expected:
+        raise ValueError(f"{path}: expected {expected} bytes, got {data.size}")
+    return data.reshape(n_samples, n_outputs)
+
+
+def print_metrics_summary(metrics: Mapping[str, Any], name: str) -> None:
+    if "macro_f1" in metrics:
+        bits = ", ".join(f"{v:.3f}" for v in metrics["bit_f1"])
+        print(
+            f"{name}: macro_f1={metrics['macro_f1']:.4f} "
+            f"class_acc={metrics['class_accuracy']:.4f} "
+            f"bit_f1=[{bits}] invalid={metrics['invalid_code_share']:.4f}"
+        )
+    else:
+        print(
+            f"{name}: f1={metrics['f1']:.4f} acc={metrics['accuracy']:.4f} "
+            f"pred_rate={metrics['pred_rate']:.4f} target_rate={metrics['target_rate']:.4f}"
+        )
+
+
+def _safe_div(num: float, den: float, default: float = 0.0) -> float:
+    return float(num / den) if den else default
+
+
+def ordinal_metrics(
+    spikes: np.ndarray,
+    target_bits: np.ndarray,
+    target_classes: np.ndarray,
+) -> dict[str, Any]:
+    """Compute bit, ordinal-code and class metrics for a KNP output stream."""
+    spikes = np.asarray(spikes, dtype=np.int64)
+    target_bits = np.asarray(target_bits, dtype=np.int64)
+    target_classes = np.asarray(target_classes, dtype=np.int64)
+    if spikes.shape[1] != 4:
+        raise ValueError("ordinal_metrics expects four output bits")
+    pred_bits = (spikes > 0).astype(np.int64)
+    bit_f1 = []
+    bit_precision = []
+    bit_recall = []
+    bit_accuracy = []
+    for j in range(4):
+        p = pred_bits[:, j]
+        y = target_bits[:, j]
+        tp = int(((p == 1) & (y == 1)).sum())
+        fp = int(((p == 1) & (y == 0)).sum())
+        fn = int(((p == 0) & (y == 1)).sum())
+        precision = _safe_div(tp, tp + fp)
+        recall = _safe_div(tp, tp + fn)
+        bit_f1.append(_safe_div(2 * tp, 2 * tp + fp + fn))
+        bit_precision.append(precision)
+        bit_recall.append(recall)
+        bit_accuracy.append(float((p == y).mean()))
+
+    # Ordinal code b1..b4 must be non-increasing; decode by number of ones.
+    valid = np.all(pred_bits[:, :-1] >= pred_bits[:, 1:], axis=1)
+    pred_classes = pred_bits.sum(axis=1)
+    class_f1 = []
+    class_precision = []
+    class_recall = []
+    confusion = np.zeros((5, 5), dtype=np.int64)
+    for actual, predicted in zip(target_classes.tolist(), pred_classes.tolist()):
+        confusion[actual, predicted] += 1
+    for c in range(5):
+        tp = int(confusion[c, c])
+        fp = int(confusion[:, c].sum() - tp)
+        fn = int(confusion[c, :].sum() - tp)
+        class_precision.append(_safe_div(tp, tp + fp))
+        class_recall.append(_safe_div(tp, tp + fn))
+        class_f1.append(_safe_div(2 * tp, 2 * tp + fp + fn))
+
+    baseline_counts = np.bincount(target_classes, minlength=5)
+    n = len(target_classes)
+    baseline_tp = int(baseline_counts[0])
+    baseline_fp = int(n - baseline_tp)
+    baseline_f0 = _safe_div(2 * baseline_tp, 2 * baseline_tp + baseline_fp)
+    return {
+        "n_samples": int(n),
+        "bit_f1": bit_f1,
+        "bit_precision": bit_precision,
+        "bit_recall": bit_recall,
+        "bit_accuracy": bit_accuracy,
+        "bit_pred_rate": [float(pred_bits[:, j].mean()) for j in range(4)],
+        "bit_target_rate": [float(target_bits[:, j].mean()) for j in range(4)],
+        "exact_bit_code_accuracy": float(np.all(pred_bits == target_bits, axis=1).mean()),
+        "valid_ordinal_code_share": float(valid.mean()),
+        "invalid_code_share": float((~valid).mean()),
+        "class_accuracy": float((pred_classes == target_classes).mean()),
+        "class_f1": class_f1,
+        "class_precision": class_precision,
+        "class_recall": class_recall,
+        "class_f1_3": class_f1[3],
+        "class_f1_4": class_f1[4],
+        "macro_f1": float(np.mean(class_f1)),
+        "confusion_matrix": confusion.tolist(),
+        "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": float(baseline_f0 / 5.0),
+            "class_accuracy": float(baseline_counts[0] / n),
+            "f1_0": float(baseline_f0),
+        },
+    }
+
+
+def binary_metrics(spikes: np.ndarray, target_bits: np.ndarray) -> dict[str, Any]:
+    """Compute binary threshold metrics for stage 1."""
+    pred = (np.asarray(spikes)[:, 0] > 0).astype(np.int64)
+    y = np.asarray(target_bits)[:, 0].astype(np.int64)
+    tp = int(((pred == 1) & (y == 1)).sum())
+    fp = int(((pred == 1) & (y == 0)).sum())
+    fn = int(((pred == 0) & (y == 1)).sum())
+    precision = _safe_div(tp, tp + fp)
+    recall = _safe_div(tp, tp + fn)
+    f1 = _safe_div(2 * tp, 2 * tp + fp + fn)
+    n = len(y)
+    baseline_acc = float((y == 0).mean())
+    return {
+        "n_samples": int(n),
+        "threshold_c": STAGE1_THRESHOLD_C,
+        "f1": f1,
+        "precision": precision,
+        "recall": recall,
+        "accuracy": float((pred == y).mean()),
+        "pred_rate": float(pred.mean()),
+        "target_rate": float(y.mean()),
+        "confusion_matrix": [[int(((y == a) & (pred == b)).sum()) for b in (0, 1)] for a in (0, 1)],
+        "zero_baseline": {
+            "description": "always predict negative (0)",
+            "f1": 0.0,
+            "accuracy": baseline_acc,
+        },
+    }
+
+
+def compute_metrics(
+    spikes: np.ndarray,
+    target_bits: np.ndarray,
+    target_classes: np.ndarray,
+) -> dict[str, Any]:
+    if spikes.shape[1] == 4:
+        return ordinal_metrics(spikes, target_bits, target_classes)
+    if spikes.shape[1] == 1:
+        return binary_metrics(spikes, target_bits)
+    raise ValueError("supported outputs are 1 binary bit or 4 ordinal bits")
+
+
+def predict_bits_from_potential(
+    potentials: np.ndarray, thresholds: np.ndarray
+) -> np.ndarray:
+    thresholds = np.asarray(thresholds, dtype=np.float64)
+    return (np.asarray(potentials, dtype=np.float64) >= thresholds[None, :]).astype(np.uint8)
+
+
+def _f1_from_bits(pred: np.ndarray, y: np.ndarray) -> float:
+    tp = int(((pred == 1) & (y == 1)).sum())
+    fp = int(((pred == 1) & (y == 0)).sum())
+    fn = int(((pred == 0) & (y == 1)).sum())
+    return _safe_div(2 * tp, 2 * tp + fp + fn)
+
+
+def _macro_f1_from_bits(pred_bits: np.ndarray, target_bits: np.ndarray) -> float:
+    pred_cls = pred_bits.sum(axis=1)
+    true_cls = target_bits.sum(axis=1)
+    f1s = []
+    for c in range(5):
+        tp = int(((pred_cls == c) & (true_cls == c)).sum())
+        fp = int(((pred_cls == c) & (true_cls != c)).sum())
+        fn = int(((pred_cls != c) & (true_cls == c)).sum())
+        f1s.append(_safe_div(2 * tp, 2 * tp + fp + fn))
+    return float(np.mean(f1s))
+
+
+def select_thresholds(
+    potentials: np.ndarray,
+    target_bits: np.ndarray,
+    *,
+    n_outputs: int | None = None,
+) -> np.ndarray:
+    """Choose integer head activation thresholds on calibration potentials.
+
+    KNP AltAILIF activation thresholds are integer ``uint16`` values.  For
+    four-bit ordinal output we maximize calibration macro-F1 by deterministic
+    coordinate ascent from per-bit F1 optima.  For stage 1 we maximize F1 of
+    the single binary bit.
+    """
+    potentials = np.asarray(potentials, dtype=np.float64)
+    target_bits = np.asarray(target_bits, dtype=np.int64)
+    if n_outputs is None:
+        n_outputs = target_bits.shape[1]
+    if potentials.shape[1] != n_outputs or target_bits.shape[1] != n_outputs:
+        raise ValueError("potential/target output count mismatch")
+    candidates: list[np.ndarray] = []
+    for j in range(n_outputs):
+        upper = int(math.ceil(float(np.max(potentials[:, j])))) + 1
+        upper = max(upper, 2)
+        candidates.append(np.arange(1, upper + 1, dtype=np.int64))
+
+    thresholds = np.ones(n_outputs, dtype=np.int64)
+    for j in range(n_outputs):
+        best_f1 = -1.0
+        best_t = 1
+        for t in candidates[j]:
+            pred = (potentials[:, j] >= t).astype(np.int64)
+            f1 = _f1_from_bits(pred, target_bits[:, j])
+            if f1 > best_f1:
+                best_f1 = f1
+                best_t = int(t)
+        thresholds[j] = best_t
+
+    if n_outputs == 4:
+        def score(ths: np.ndarray) -> float:
+            pred = predict_bits_from_potential(potentials, ths)
+            return _macro_f1_from_bits(pred, target_bits)
+
+        current = score(thresholds)
+        for _ in range(4):
+            improved = False
+            for j in range(4):
+                best_score = current
+                best_t = int(thresholds[j])
+                for t in candidates[j]:
+                    trial = thresholds.copy()
+                    trial[j] = int(t)
+                    value = score(trial)
+                    if value > best_score + 1e-12:
+                        best_score = value
+                        best_t = int(t)
+                if best_t != thresholds[j] and best_score > current + 1e-12:
+                    thresholds[j] = best_t
+                    current = best_score
+                    improved = True
+            if not improved:
+                break
+    return thresholds.astype(np.int32)
+
+
+def weight_statistics(weights: np.ndarray) -> dict[str, Any]:
+    weights = np.asarray(weights, dtype=np.float64)
+    return {
+        "shape": list(weights.shape),
+        "min": float(weights.min()),
+        "max": float(weights.max()),
+        "mean": float(weights.mean()),
+        "std": float(weights.std()),
+        "mean_per_output": weights.mean(axis=0).tolist(),
+        "min_per_output": weights.min(axis=0).tolist(),
+        "max_per_output": weights.max(axis=0).tolist(),
+        "nonzero": int(np.count_nonzero(weights)),
+        "exact_zero": int(np.count_nonzero(weights == 0.0)),
+        "unique_rounded_6": int(np.unique(np.round(weights, 6)).size),
+    }
+
+
+def count_changed_synapses(before: np.ndarray, after: np.ndarray, eps: float = 1e-7) -> int:
+    return int((np.abs(np.asarray(after) - np.asarray(before)) > eps).sum())
