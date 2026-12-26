@@ -142,50 +142,9 @@ def compare(root):
         "",
         f"Изменение Dual относительно Soft на объединённой валидации составило {delta:+.4f}. Приближённый 95%-й интервал от {ci['soft'][0]:+.4f} до {ci['soft'][1]:+.4f} получен парным бутстрэпом по блокам из 60 минут внутри каждого отрезка, 3 000 повторов при фиксированных моделях. Изменено решений — {int(changed.sum())}, исправлено ошибок — {fixed}, потеряно верных ответов — {lost}.",
         "",
-        "## Скачки на объединённых окнах",
-        "",
-        "| Модель | ≥3 °C верно / ложно / пропущено | ≥6 °C верно / ложно / пропущено |",
-        "|---|---|---|",
     ]
-    for k, label in zip(MODELS, LABELS):
-        p = pooled[k]
-        lines.append(
-            f"| {label} | "
-            + " | ".join(f"{d['tp']} / {d['fp']} / {d['fn']}" for d in (p["3"], p["4"]))
-            + " |"
-        )
+    lines += class_tables(pooled, MODELS, LABELS)
     lines += [
-        "",
-        "## F1 каждого класса на объединённых окнах",
-        "",
-        "| Модель | <0,5 °C | 0,5–1,5 °C | 1,5–3 °C | 3–6 °C | ≥6 °C | Accuracy |",
-        "|---|---:|---:|---:|---:|---:|---:|",
-    ]
-    for k, label in zip(MODELS, LABELS):
-        p = pooled[k]
-        lines.append(
-            f"| {label} | "
-            + " | ".join(f"{v:.4f}" for v in [*p["class_f1"], p["class_accuracy"]])
-            + " |"
-        )
-    lines += [
-        "",
-        "## Матрица ошибок Dual",
-        "",
-        "Строки обозначают истинный класс, столбцы — прогноз. Классы 0–4 идут по возрастанию нагрева.",
-        "",
-        "| Класс | 0 | 1 | 2 | 3 | 4 | Precision | Recall |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
-    ]
-    p = pooled["dual"]
-    for i, row in enumerate(p["confusion_matrix"]):
-        lines.append(
-            f"| {i} | "
-            + " | ".join(map(str, row))
-            + f" | {p['class_precision'][i]:.4f} | {p['class_recall'][i]:.4f} |"
-        )
-    lines += [
-        "",
         "## Проверка вклада памяти",
         "",
         "Macro-F1 с фиксированными весами и порогами Dual. В столбце «Исходная память» подставлены спайки памяти исходной Soft. В двух следующих столбцах отключена одна из групп Dual. Контроли рассчитаны по спайкам без дообучения.",
@@ -219,3 +178,53 @@ def compare(root):
         "[Архитектура и воспроизведение](../../docs/dual_memory.md) · [Подробные метрики](comparison.json)",
     ]
     (root / "report.md").write_text("\n".join(lines) + "\n")
+
+
+def class_tables(pooled, models, labels):
+    lines = [
+        "## Скачки на объединённых окнах",
+        "",
+        "| Модель | ≥3 °C верно / ложно / пропущено | ≥6 °C верно / ложно / пропущено |",
+        "|---|---|---|",
+    ]
+    for k, label in zip(models, labels):
+        p = pooled[k]
+        lines.append(
+            f"| {label} | "
+            + " | ".join(f"{d['tp']} / {d['fp']} / {d['fn']}" for d in (p["3"], p["4"]))
+            + " |"
+        )
+    lines += [
+        "",
+        "## F1 каждого класса на объединённых окнах",
+        "",
+        "| Модель | <0,5 °C | 0,5–1,5 °C | 1,5–3 °C | 3–6 °C | ≥6 °C | Accuracy |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for k, label in zip(models, labels):
+        p = pooled[k]
+        lines.append(
+            f"| {label} | "
+            + " | ".join(f"{v:.4f}" for v in [*p["class_f1"], p["class_accuracy"]])
+            + " |"
+        )
+    lines += [
+        "",
+        f"## Матрица ошибок {labels[-1]}",
+        "",
+        "Строки обозначают истинный класс, столбцы — прогноз. Классы 0–4 идут по возрастанию нагрева.",
+        "",
+        "| Класс | 0 | 1 | 2 | 3 | 4 | Precision | Recall |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    p = pooled[models[-1]]
+    for i, row in enumerate(p["confusion_matrix"]):
+        lines.append(
+            f"| {i} | "
+            + " | ".join(map(str, row))
+            + f" | {p['class_precision'][i]:.4f} | {p['class_recall'][i]:.4f} |"
+        )
+    lines += [
+        "",
+    ]
+    return lines

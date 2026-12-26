@@ -45,9 +45,9 @@ def validate_training(out):
                 np.testing.assert_array_equal(z[key], old[key])
 
 
-def build(out):
+def build(out, *, calibration_source=None):
     validate_training(out)
-    src = out.parent / "ordinal"
+    src = calibration_source or out.parent / "ordinal"
     x, y = load_data(src, "cal")
     folder = out / "global"
     with np.load(folder / "initial.npz") as z:

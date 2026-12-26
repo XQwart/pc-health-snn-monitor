@@ -1,0 +1,147 @@
+{
+  "nodes": {
+    "heating": {
+      "epoch": 4,
+      "conditional_cal_macro": [
+        0.6969763314590901,
+        0.7064201585274382,
+        0.7071496007427067,
+        0.714585810367163,
+        0.7097376824593239
+      ],
+      "fit": 10026,
+      "cal": 3342,
+      "cal_positive": 318
+    },
+    "strong": {
+      "epoch": 5,
+      "conditional_cal_macro": [
+        0.7657828282828283,
+        0.7700983227299016,
+        0.7864179104477612,
+        0.7906438688561594,
+        0.8037037037037037
+      ],
+      "fit": 905,
+      "cal": 318,
+      "cal_positive": 43
+    },
+    "low": {
+      "epoch": 1,
+      "conditional_cal_macro": [
+        0.7189416307063365,
+        0.7123430962343096,
+        0.7123430962343096,
+        0.7123430962343096,
+        0.7123430962343096
+      ],
+      "fit": 755,
+      "cal": 275,
+      "cal_positive": 33
+    },
+    "high": {
+      "epoch": 1,
+      "conditional_cal_macro": [
+        0.9300813008130082,
+        0.9300813008130082,
+        0.9069264069264069,
+        0.9300813008130082,
+        0.9065217391304348
+      ],
+      "fit": 150,
+      "cal": 43,
+      "cal_positive": 22
+    }
+  },
+  "initial_cuts": [
+    9,
+    16,
+    5,
+    -31
+  ],
+  "cuts": [
+    8,
+    16,
+    5,
+    -34
+  ],
+  "audit": {
+    "neuron_model": "AltAILIF",
+    "total_neurons": 149,
+    "total_synapses": 18748,
+    "max_abs_weight": 96,
+    "within_8bit_weights": true,
+    "min_unique_weights_per_neuron": 1,
+    "median_unique_weights_per_neuron": 4.0,
+    "max_unique_weights_per_neuron": 4,
+    "within_4_unique_weights": true,
+    "bias_out_of_range_neurons": 0,
+    "ticks_per_forecast": 11,
+    "output_latency_ticks": 4,
+    "cores_knp_formula": 4,
+    "cores_packed": 4,
+    "fits_prototype_16_cores": true,
+    "fits_full_256_cores": true,
+    "populations": {
+      "head": {
+        "neurons": 130,
+        "synapses": 15902,
+        "unique_input_lines": 512,
+        "max_fanin_per_neuron": 260,
+        "max_unique_weights_per_neuron": 4,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": false
+      },
+      "gates": {
+        "neurons": 4,
+        "synapses": 800,
+        "unique_input_lines": 80,
+        "max_fanin_per_neuron": 200,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "compare": {
+        "neurons": 10,
+        "synapses": 2026,
+        "unique_input_lines": 54,
+        "max_fanin_per_neuron": 203,
+        "max_unique_weights_per_neuron": 3,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "winner": {
+        "neurons": 5,
+        "synapses": 20,
+        "unique_input_lines": 10,
+        "max_fanin_per_neuron": 4,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      }
+    },
+    "decision_delay_from_first_input": 13
+  },
+  "memory_graph": "../memory.npz",
+  "physical_altai_checked": false,
+  "gains": [
+    1,
+    4,
+    4,
+    4,
+    4
+  ],
+  "cal_macro": 0.48164347470959257,
+  "wta_epoch": 5,
+  "wta_cal": [
+    0.3885082444932616,
+    0.3858344644906302,
+    0.3727462696949231,
+    0.39039997371844315,
+    0.3922234382238225
+  ]
+}

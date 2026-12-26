@@ -69,13 +69,17 @@ def train(fold, seed, epochs):
     train_population(source, out, seed, epochs, memory, labels, 5)
 
 
-def train_population(source, out, seed, epochs, memory, labels, classes):
+def train_population(
+    source, out, seed, epochs, memory, labels, classes, *, alternate_memory=None
+):
     if epochs < 1 or seed < 0 or len(memory) != len(labels) or not len(labels):
         raise ValueError("invalid training input")
     if labels.min() < 0 or labels.max() >= classes:
         raise ValueError("label out of range")
     teacher = labels[:, None] == np.arange(classes * 10) // 10
-    train_teacher(source, out, seed, epochs, memory, teacher)
+    train_teacher(
+        source, out, seed, epochs, memory, teacher, alternate_memory=alternate_memory
+    )
 
 
 def train_teacher(
@@ -89,6 +93,7 @@ def train_teacher(
     ticks=TICKS,
     init=None,
     reward_fn=None,
+    alternate_memory=None,
 ):
     if (
         epochs < 1
@@ -100,6 +105,12 @@ def train_teacher(
     ):
         raise ValueError(
             "expected a nonempty binary teacher matrix aligned with memory"
+        )
+    if alternate_memory is not None and (
+        alternate_memory.shape != memory.shape or reward_fn is not None
+    ):
+        raise ValueError(
+            "alternating inputs require aligned streams and a fixed teacher"
         )
     out.mkdir(parents=True, exist_ok=True)
     initial, mask = initialize_width(seed, teacher.shape[1]) if init is None else init
@@ -117,6 +128,11 @@ def train_teacher(
         wd = Path(temp)
         if reward_fn is None:
             prepare(wd, source, memory, teacher, mask, ticks)
+        if alternate_memory is not None:
+            # Only the replay file changes. Targets, mask and teacher rates stay fixed.
+            alt = wd / "alternate"
+            alt.mkdir()
+            prepare(alt, source, alternate_memory, teacher, mask, ticks)
         previous = initial
         initial.tofile(wd / "in.f32")
         for epoch in range(1, epochs + 1):
@@ -130,13 +146,16 @@ def train_teacher(
                     raise ValueError("invalid competitive reward")
                 prepare(wd, source, memory, reward, mask, ticks)
                 np.savez_compressed(out / f"reward{epoch}.npz", reward=reward)
+            use_alt = alternate_memory is not None and epoch % 2 == 0
+            stream = alternate_memory if use_alt else memory
+            replay = wd / "alternate" if use_alt else wd
             start = time.monotonic()
             run_helper(
                 [
                     "train-epoch",
                     wd,
                     wd / "in.f32",
-                    wd / "train.txt",
+                    replay / "train.txt",
                     wd / "out.f32",
                     wd / "spikes",
                     1,
@@ -153,7 +172,7 @@ def train_teacher(
             spikes = np.fromfile(wd / "spikes", np.uint8).reshape(
                 len(memory), ticks, mask.shape[1]
             )
-            if not np.all(relays == memory[:, None, :]) or not spikes[:, -1].all():
+            if not np.all(relays == stream[:, None, :]) or not spikes[:, -1].all():
                 raise RuntimeError("memory replay or final teacher pulse mismatch")
             changed = int((np.abs(previous - weights) > 1e-7).sum())
             row = {
@@ -165,6 +184,8 @@ def train_teacher(
             }
             if reward_fn is not None:
                 row["reward_counts"] = reward.sum(0).tolist()
+            if alternate_memory is not None:
+                row["memory"] = "dual" if use_alt else "original"
             log.append(row)
             np.savez_compressed(out / f"epoch{epoch}.npz", weights=weights)
             previous = weights
