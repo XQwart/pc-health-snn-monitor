@@ -40,9 +40,9 @@ def train_hidden(source, out, seed):
     )
 
 
-def initialize_head(seed):
-    w, mask = initialize_width(seed, 20)
-    extra = sparse_head_mask(256, 20, 32, seed + 12000)
+def initialize_head(seed, width=20):
+    w, mask = initialize_width(seed, width)
+    extra = sparse_head_mask(256, width, 32, seed + 12000)
     h = (
         np.random.default_rng(seed + 12000)
         .uniform(-0.05, 0.05, extra.shape)

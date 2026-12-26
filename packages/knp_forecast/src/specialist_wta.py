@@ -187,13 +187,26 @@ def calibrate(out, r):
 def evaluate(root, r, raw_dir):
     out = root / r
     w, t, b, u, gates = calibrate(out, r)
+    verify(
+        out,
+        r,
+        raw_dir,
+        w,
+        t,
+        lambda x: margins(x, b, u),
+        lambda v, d: route(v, d, gates),
+    )
+
+
+def verify(out, r, raw_dir, w, t, signed_votes, decide):
+    """Check a specialist graph against Global votes and raw KNP inference."""
     src = MEM / out.parent.name / "ordinal"
     results = {}
     for split in ["val", "test"] if r.startswith("f60") else ["val"]:
         x, y = features(out, split)
         v = votes(x, w, t)
-        diff = margins(x, b, u)
-        expected = route(v, diff, gates)
+        diff = signed_votes(x)
+        expected = decide(v, diff)
         name = f"{split}_predictions.npz"
         raw = load_split(raw_dir, "train" if split == "val" else "test")
         start = read(src / "run.json")["split_rows"][split][0]
