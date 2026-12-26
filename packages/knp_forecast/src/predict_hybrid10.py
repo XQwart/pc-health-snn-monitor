@@ -34,7 +34,15 @@ def predict(model, values, metrics):
     )
     head = ah.load_altai_spec(model / graph)
     stream = ah.run_knp_altai_network(mem, spikes, backend_path=str(DEFAULT_BACKEND))
-    if graph in ("global.npz", "tree.npz", "soft.npz") and (model / "expansion.npz").is_file():
+    delays = model.parent / "delays.npz"
+    if delays.is_file():
+        stream = ah.run_knp_altai_network(
+            ah.load_altai_spec(delays), stream, backend_path=str(DEFAULT_BACKEND)
+        )
+    if (
+        graph in ("global.npz", "tree.npz", "soft.npz")
+        and (model / "expansion.npz").is_file()
+    ):
         expansion = ah.load_altai_spec(model / "expansion.npz")
         hidden = ah.run_knp_altai_network(
             expansion, stream, backend_path=str(DEFAULT_BACKEND)

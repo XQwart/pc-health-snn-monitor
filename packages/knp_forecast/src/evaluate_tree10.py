@@ -54,7 +54,7 @@ def select_node(folder, memory, positive):
     )
 
 
-def select(source, out, *, expansion=None):
+def select(source, out, *, expansion=None, partitioned=False):
     memory, y = load_data(source, "cal")
     if expansion is not None:
         memory = np.column_stack([memory, expansion])
@@ -67,7 +67,7 @@ def select(source, out, *, expansion=None):
     initial = np.array([p[2] for p in parts])
     diff = margins(memory, w, t)
     cuts = tune_paths(diff, y, initial)
-    graph = tree_spec(w, t, cuts, partitioned=expansion is not None)
+    graph = tree_spec(w, t, cuts, partitioned=partitioned or expansion is not None)
     audit = ah.audit_altai_network(graph)
     if not audit["within_4_unique_weights"] or not audit["within_8bit_weights"]:
         raise RuntimeError("quantization budget exceeded")

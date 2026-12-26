@@ -23,7 +23,7 @@ from train_tree10 import NODES
 from tree10 import margins
 
 
-def validate_training(out):
+def validate_training(out, lag_counts=None):
     for name in ("global", *NODES):
         folder = out / name
         log = json.loads((folder / "training.json").read_text())
@@ -42,11 +42,18 @@ def validate_training(out):
             ref /= name
         with np.load(folder / "initial.npz") as z, np.load(ref / "initial.npz") as old:
             for key in ("weights", "head_mask"):
-                np.testing.assert_array_equal(z[key], old[key])
+                values = z[key]
+                if lag_counts is not None:
+                    banks = values.reshape(len(lag_counts), *old[key].shape)
+                    if key == "head_mask":
+                        for bank, count in zip(banks, lag_counts):
+                            np.testing.assert_array_equal(bank.sum(0), count)
+                    values = banks.sum(0)
+                np.testing.assert_array_equal(values, old[key])
 
 
-def build(out, *, calibration_source=None):
-    validate_training(out)
+def build(out, *, calibration_source=None, lag_counts=None):
+    validate_training(out, lag_counts)
     src = calibration_source or out.parent / "ordinal"
     x, y = load_data(src, "cal")
     folder = out / "global"
@@ -62,10 +69,16 @@ def build(out, *, calibration_source=None):
             best = i, w, t
         vals.append(value)
     epoch, w, t = best
-    b, u, _, cuts = select(src, out)
+    b, u, _, cuts = select(src, out, partitioned=lag_counts is not None)
     model = json.loads((out / "model.json").read_text())
     gains, grid = fuse(votes(x, w, t), margins(x, b, u) >= cuts, y)
-    graph = soft_spec(np.column_stack([w, b]), np.r_[t, u], cuts, gains)
+    graph = soft_spec(
+        np.column_stack([w, b]),
+        np.r_[t, u],
+        cuts,
+        gains,
+        partitioned=lag_counts is not None,
+    )
     audit = ah.audit_altai_network(graph)
     if not (audit["within_4_unique_weights"] and audit["within_8bit_weights"]):
         raise ValueError("invalid quantization")
