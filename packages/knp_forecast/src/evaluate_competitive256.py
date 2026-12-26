@@ -108,7 +108,7 @@ def batch(args):
     return infer(ah.load_altai_spec(out / "global.npz"), x)
 
 
-def evaluate(fold, out, jobs):
+def evaluate(fold, out, jobs, skip_raw=False):
     source = fold / "ordinal"
     w, t, skip_t = select(source, out)
     run = json.loads((source / "run.json").read_text())
@@ -133,14 +133,16 @@ def evaluate(fold, out, jobs):
                 )
             )
             np.testing.assert_array_equal(pred, counts.argmax(1))
-            raw = load_split(
-                Path("data/train_test_20-03"), "train" if split == "val" else "test"
-            )
-            start = run["split_rows"][split][0]
-            n = min(128, len(y))
-            np.testing.assert_array_equal(
-                predict(out, raw.values[start : start + n], raw.metrics), pred[:n]
-            )
+            n = 0
+            if not skip_raw:
+                raw = load_split(
+                    Path("data/train_test_20-03"), "train" if split == "val" else "test"
+                )
+                start = run["split_rows"][split][0]
+                n = min(128, len(y))
+                np.testing.assert_array_equal(
+                    predict(out, raw.values[start : start + n], raw.metrics), pred[:n]
+                )
             results = {
                 "global_wta": pred,
                 "zero_hidden": votes(mem, w[:336], t).argmax(1),
@@ -170,6 +172,11 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--epoch", type=int, choices=range(1, 6))
+    p.add_argument(
+        "--skip-raw",
+        action="store_true",
+        help="Use saved memory spikes and omit raw telemetry parity check",
+    )
     args = p.parse_args()
     if args.epoch:
         candidate(args.fold / "ordinal", args.out, args.epoch)
@@ -180,4 +187,4 @@ if __name__ == "__main__":
         ] and not os.environ.get("KNP_COMP_ENV"):
             env["KNP_COMP_ENV"] = "1"
             os.execve(sys.executable, [sys.executable, *sys.argv], env)
-        evaluate(args.fold, args.out, args.jobs)
+        evaluate(args.fold, args.out, args.jobs, args.skip_raw)
