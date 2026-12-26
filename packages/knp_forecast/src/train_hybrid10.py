@@ -95,6 +95,7 @@ def train_teacher(
     reward_fn=None,
     alternate_memory=None,
     epoch_indices=None,
+    quantize_between_epochs=False,
 ):
     if (
         epochs < 1
@@ -205,8 +206,20 @@ def train_teacher(
                 row["unique_windows"] = int(np.unique(idx).size)
             log.append(row)
             np.savez_compressed(out / f"epoch{epoch}.npz", weights=weights)
-            previous = weights
-            (wd / "out.f32").replace(wd / "in.f32")
+            if quantize_between_epochs and epoch < epochs:
+                from epoch_quantization import project
+
+                previous, codes, scales = project(weights, mask)
+                previous.tofile(wd / "in.f32")
+                np.savez_compressed(
+                    out / f"transition{epoch}.npz", codes=codes, scales=scales
+                )
+                error = np.abs(previous[mask] - weights[mask])
+                row["projection_mae"] = float(error.mean())
+                row["projection_max"] = float(error.max())
+            else:
+                previous = weights
+                (wd / "out.f32").replace(wd / "in.f32")
             print(out, row, flush=True)
     if not any(r["changed"] for r in log):
         raise RuntimeError("no STDP changes")

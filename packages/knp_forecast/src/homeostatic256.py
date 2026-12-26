@@ -35,7 +35,7 @@ def balanced_top_two(memory, weights, eligible, seed, epoch, gain=GAIN):
     return chosen.reshape(eligible.shape)
 
 
-def train_hidden(source, out, seed):
+def train_hidden(source, out, seed, *, quantize_between_epochs=False):
     m, y = load_data(source, "fit")
     train_teacher(
         source,
@@ -47,6 +47,7 @@ def train_hidden(source, out, seed):
         ticks=1,
         init=initialize_hidden(seed),
         reward_fn=balanced_top_two,
+        quantize_between_epochs=quantize_between_epochs,
     )
 
 

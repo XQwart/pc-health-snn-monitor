@@ -31,7 +31,7 @@ def global_init(seed):
     return np.vstack([w, h * extra]), np.vstack([mask, extra])
 
 
-def train(source, out, seed, stage):
+def train(source, out, seed, stage, *, quantize_between_epochs=False):
     m, y = load_data(source, "fit")
     if stage == "hidden":
         train_teacher(
@@ -44,13 +44,21 @@ def train(source, out, seed, stage):
             ticks=1,
             init=initialize_hidden(seed),
             reward_fn=top_two,
+            quantize_between_epochs=quantize_between_epochs,
         )
     else:
         with np.load(out / "fit_hidden.npz") as z:
             x = np.column_stack([m, z["hidden"]])
         teacher = y[:, None] == np.arange(50) // 10
         train_teacher(
-            source, out / "global", seed, 5, x, teacher, init=global_init(seed)
+            source,
+            out / "global",
+            seed,
+            5,
+            x,
+            teacher,
+            init=global_init(seed),
+            quantize_between_epochs=quantize_between_epochs,
         )
 
 
