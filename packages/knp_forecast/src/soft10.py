@@ -33,9 +33,9 @@ def select(votes, bits, y):
     return GRID[int(np.argmax(values))], values
 
 
-def soft_spec(w, t, cuts, gains):
+def soft_spec(w, t, cuts, gains, *, partitioned=False):
     a, *g = gains
-    head = make_spec(w, t, TICKS)
+    head = make_spec(w, t, TICKS, partitioned=partitioned)
     gates = ah.AltAIPopulationSpec("gates", 4, 1, 1 - np.asarray(cuts))
     # Score difference j-i includes one constant per signed specialist.
     delta = np.array([PATHS[j] - PATHS[i] for i, j in PAIRS]) * g

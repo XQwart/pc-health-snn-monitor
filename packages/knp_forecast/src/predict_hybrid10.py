@@ -29,12 +29,12 @@ def predict(model, values, metrics):
     mem = ah.load_altai_spec(model.parent / "memory.npz")
     graph = next(
         name
-        for name in ("global.npz", "onoff.npz", "soft.npz", "tree.npz", "hybrid.npz")
+        for name in ("soft.npz", "global.npz", "onoff.npz", "tree.npz", "hybrid.npz")
         if (model / name).is_file()
     )
     head = ah.load_altai_spec(model / graph)
     stream = ah.run_knp_altai_network(mem, spikes, backend_path=str(DEFAULT_BACKEND))
-    if graph in ("global.npz", "tree.npz") and (model / "expansion.npz").is_file():
+    if graph in ("global.npz", "tree.npz", "soft.npz") and (model / "expansion.npz").is_file():
         expansion = ah.load_altai_spec(model / "expansion.npz")
         hidden = ah.run_knp_altai_network(
             expansion, stream, backend_path=str(DEFAULT_BACKEND)
