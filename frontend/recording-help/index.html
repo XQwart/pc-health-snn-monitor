@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Проверка записи CPU</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Проверка записи CPU</h1>
+      <input id="input" type="file" accept=".json,application/json" hidden>
+      <button id="open" type="button">Открыть отчёт готовности (JSON)</button>
+    </header>
+    <p>Проверьте, можно ли разметить изменение температуры за минуту. Файл остаётся на компьютере.</p>
+    <nav aria-label="Демонстрационные отчёты">
+      <small>Примеры</small>
+      <button type="button" data-index="0">65 секунд</button>
+      <button type="button" data-index="1">13 минут</button>
+      <button type="button" data-index="2">Нет показаний</button>
+      <button type="button" data-index="3">Пропуск в записи</button>
+    </nav>
+    <section aria-live="polite">
+      <small id="origin"></small>
+      <p role="alert" id="error" hidden></p>
+      <div id="result">
+        <h2 id="status"></h2>
+        <div class="stats">
+          <div>
+            <small>Пригодных минут</small>
+            <b id="minutes"></b>
+          </div>
+          <div>
+            <small>Пар соседних минут</small>
+            <b id="pairs"></b>
+          </div>
+        </div>
+        <strong>Что делать дальше</strong>
+        <ol id="steps"></ol>
+      </div>
+    </section>
+    <footer>
+      <small>Одна пара: две соседние измеренные минуты одного сеанса на одном ПК. Готовность к разметке ничего не говорит о точности модели. Прогноз здесь не рассчитывается.</small>
+    </footer>
+  </main>
+</body>
+</html>
