@@ -80,7 +80,7 @@ def pair(out, r, split):
     return data
 
 
-def test_intervals(samples):
+def test_intervals(samples, variants=VARIANTS):
     """Resample the same hourly blocks across all models and seeds."""
     y = samples[0]["y"].astype(int)
     idx = np.arange(len(y)) // 60
@@ -90,12 +90,12 @@ def test_intervals(samples):
         for key in ("timestamps", "y"):
             np.testing.assert_array_equal(a[key], samples[0][key])
         blocks.append(
-            [np.bincount(idx * 25 + y * 5 + a[k], minlength=n * 25) for k in VARIANTS]
+            [np.bincount(idx * 25 + y * 5 + a[k], minlength=n * 25) for k in variants]
         )
-    blocks = np.array(blocks).reshape(len(samples), len(VARIANTS), n, 25)
+    blocks = np.array(blocks).reshape(len(samples), len(variants), n, 25)
     rng = np.random.default_rng(42)
     multiplicities = rng.multinomial(n, np.full(n, 1 / n), size=3000)
-    matrices = (multiplicities @ blocks).reshape(len(samples), len(VARIANTS), -1, 5, 5)
+    matrices = (multiplicities @ blocks).reshape(len(samples), len(variants), -1, 5, 5)
     f1 = (
         2
         * np.diagonal(matrices, axis1=-2, axis2=-1)
@@ -104,7 +104,7 @@ def test_intervals(samples):
     averages = f1.mean(-1).mean(0)
     return {
         k: np.percentile(averages[-1] - averages[i], [2.5, 97.5]).tolist()
-        for i, k in enumerate(VARIANTS[:-1])
+        for i, k in enumerate(variants[:-1])
     }
 
 

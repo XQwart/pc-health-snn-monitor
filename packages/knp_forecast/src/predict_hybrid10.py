@@ -29,7 +29,14 @@ def predict(model, values, metrics):
     mem = ah.load_altai_spec(model.parent / "memory.npz")
     graph = next(
         name
-        for name in ("soft.npz", "global.npz", "onoff.npz", "tree.npz", "hybrid.npz")
+        for name in (
+            "specialist.npz",
+            "soft.npz",
+            "global.npz",
+            "onoff.npz",
+            "tree.npz",
+            "hybrid.npz",
+        )
         if (model / name).is_file()
     )
     head = ah.load_altai_spec(model / graph)
@@ -40,7 +47,7 @@ def predict(model, values, metrics):
             ah.load_altai_spec(delays), stream, backend_path=str(DEFAULT_BACKEND)
         )
     if (
-        graph in ("global.npz", "tree.npz", "soft.npz")
+        graph in ("global.npz", "tree.npz", "soft.npz", "specialist.npz")
         and (model / "expansion.npz").is_file()
     ):
         expansion = ah.load_altai_spec(model / "expansion.npz")

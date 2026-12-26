@@ -124,7 +124,15 @@ def pair(out, r, split):
         }
 
 
-def summarize(root, keys, archive_root, audit_run, load_pair):
+def summarize(
+    root,
+    keys,
+    archive_root,
+    audit_run,
+    load_pair,
+    *,
+    controls=("new_zero", "new_retuned"),
+):
     """Use the same chronological folds and verify every archived column."""
     new = keys[-1]
     folds, rows, diag = [], {}, {}
@@ -151,7 +159,7 @@ def summarize(root, keys, archive_root, audit_run, load_pair):
     if not np.all(np.diff(a["timestamps"]) > 0):
         raise ValueError("validation overlap")
     y = a["y"]
-    pooled = {k: summary(a[k], y) for k in [*keys, "new_zero", "new_retuned"]}
+    pooled = {k: summary(a[k], y) for k in [*keys, *controls]}
     rows["pooled seed0"] = [pooled[k]["macro_f1"] for k in keys]
     archive = read(archive_root / "comparison.json")
     if archive["columns"] != keys[:-1]:
