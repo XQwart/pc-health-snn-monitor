@@ -1,5 +1,7 @@
 # PC Health SNN Monitor (UrFU x Kaspersky Lab)
 
+[Продолжить эксперименты KNP по нагреву CPU](docs/knp_handoff.md) · [Сводная таблица и проверка на 10 инициализациях](runs/specialist_seeds_full/report.md)
+
 [Классификаторы KNP и повтор экспериментов](docs/homeostatic_global_wta.md) · [Итоговое сравнение Homeostatic Competitive Hidden + Global WTA](runs/homeostatic256_full/report.md)
 
 Локальная автономная MVP-система мониторинга аппаратного состояния ПК и минутного прогнозирования перегрева CPU на базе спайковой нейронной сети (Kaspersky Neuromorphic Platform, KNP) и классических моделей сравнения. Система работает полностью офлайн (без доступа к интернету и без сторонних сборщиков): интерфейс отдаётся напрямую локальным сервером FastAPI (`StaticFiles`) или любым встроенным HTTP-сервером Python.
