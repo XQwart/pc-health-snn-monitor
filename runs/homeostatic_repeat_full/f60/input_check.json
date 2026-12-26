@@ -1,0 +1,9 @@
+{
+  "encoder_rows": 13370,
+  "windows": {
+    "fit": 10026,
+    "cal": 3342,
+    "val": 3341,
+    "test": 4531
+  }
+}
