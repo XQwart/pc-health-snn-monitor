@@ -1,0 +1,36 @@
+{
+  "fit": 8355,
+  "positive": 637,
+  "sampled_positive": 4177,
+  "unique_total": 8355,
+  "unique_per_epoch": [
+    4815,
+    4815,
+    4815,
+    4815,
+    4815
+  ],
+  "epoch": 2,
+  "changed_weights": 1646,
+  "source": "runs/selective_low_full/baseline/f50/seed0",
+  "cal": {
+    "baseline": {
+      "ap": 0.3013525013528724,
+      "positive": 361
+    },
+    "balanced": {
+      "ap": 0.13340326082266246,
+      "positive": 0
+    }
+  },
+  "val": {
+    "baseline": {
+      "ap": 0.29559814144586877,
+      "positive": 163
+    },
+    "balanced": {
+      "ap": 0.10947140335561062,
+      "positive": 0
+    }
+  }
+}

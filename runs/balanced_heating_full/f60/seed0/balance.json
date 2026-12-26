@@ -1,0 +1,46 @@
+{
+  "fit": 10026,
+  "positive": 905,
+  "sampled_positive": 5013,
+  "unique_total": 10026,
+  "unique_per_epoch": [
+    5918,
+    5918,
+    5918,
+    5918,
+    5918
+  ],
+  "epoch": 4,
+  "changed_weights": 1580,
+  "source": "runs/selective_low_full/baseline/f60/seed0",
+  "cal": {
+    "baseline": {
+      "ap": 0.1811922069830618,
+      "positive": 266
+    },
+    "balanced": {
+      "ap": 0.10659297801016067,
+      "positive": 2
+    }
+  },
+  "val": {
+    "baseline": {
+      "ap": 0.1290692100539269,
+      "positive": 267
+    },
+    "balanced": {
+      "ap": 0.05988480783169034,
+      "positive": 7
+    }
+  },
+  "test": {
+    "baseline": {
+      "ap": 0.13095178683840525,
+      "positive": 264
+    },
+    "balanced": {
+      "ap": 0.06958655448348484,
+      "positive": 3
+    }
+  }
+}

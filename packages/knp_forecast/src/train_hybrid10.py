@@ -94,6 +94,7 @@ def train_teacher(
     init=None,
     reward_fn=None,
     alternate_memory=None,
+    epoch_indices=None,
 ):
     if (
         epochs < 1
@@ -112,6 +113,15 @@ def train_teacher(
         raise ValueError(
             "alternating inputs require aligned streams and a fixed teacher"
         )
+    if epoch_indices is not None and (
+        alternate_memory is not None
+        or reward_fn is not None
+        or epoch_indices.shape != (epochs, len(memory))
+        or not np.issubdtype(epoch_indices.dtype, np.integer)
+        or epoch_indices.min() < 0
+        or epoch_indices.max() >= len(memory)
+    ):
+        raise ValueError("invalid epoch sampling plan")
     out.mkdir(parents=True, exist_ok=True)
     initial, mask = initialize_width(seed, teacher.shape[1]) if init is None else init
     if (
@@ -126,7 +136,7 @@ def train_teacher(
     log = []
     with tempfile.TemporaryDirectory() as temp:
         wd = Path(temp)
-        if reward_fn is None:
+        if reward_fn is None and epoch_indices is None:
             prepare(wd, source, memory, teacher, mask, ticks)
         if alternate_memory is not None:
             # Only the replay file changes. Targets, mask and teacher rates stay fixed.
@@ -149,6 +159,10 @@ def train_teacher(
             use_alt = alternate_memory is not None and epoch % 2 == 0
             stream = alternate_memory if use_alt else memory
             replay = wd / "alternate" if use_alt else wd
+            if epoch_indices is not None:
+                idx = epoch_indices[epoch - 1]
+                stream = memory[idx]
+                prepare(wd, source, stream, teacher[idx], mask, ticks)
             start = time.monotonic()
             run_helper(
                 [
@@ -186,6 +200,9 @@ def train_teacher(
                 row["reward_counts"] = reward.sum(0).tolist()
             if alternate_memory is not None:
                 row["memory"] = "dual" if use_alt else "original"
+            if epoch_indices is not None:
+                row["positive_counts"] = teacher[idx].sum(0).tolist()
+                row["unique_windows"] = int(np.unique(idx).size)
             log.append(row)
             np.savez_compressed(out / f"epoch{epoch}.npz", weights=weights)
             previous = weights
@@ -201,7 +218,11 @@ def train_teacher(
                 "ticks": ticks,
                 "fanin": int(mask[:, 0].sum()),
                 "fit_windows": len(memory),
-                "positive_counts": teacher.sum(0).tolist(),
+                (
+                    "source_positive_counts"
+                    if epoch_indices is not None
+                    else "positive_counts"
+                ): teacher.sum(0).tolist(),
                 "epochs": log,
             },
             indent=2,
