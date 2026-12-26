@@ -22,17 +22,22 @@ def fit(out):
     shutil.copyfile(
         BASE / out.parent.name / out.name / "expansion.npz", out / "expansion.npz"
     )
-    x, y = features(out, "fit")
+    fit_boundary(out / "boundary", out, seed, 2 * GROUP)
+
+
+def fit_boundary(folder, base, seed, width):
+    """Train a binary head without changing its source Hidden or Global model."""
+    x, y = features(base, "fit")
     keep = np.isin(y, [2, 3])
-    teacher = y[keep, None] == np.repeat([2, 3], GROUP)
+    teacher = y[keep, None] == np.repeat([2, 3], width // 2)
     train_teacher(
-        MEM / out.parent.name / "ordinal",
-        out / "boundary",
+        MEM / base.parent.name / "ordinal",
+        folder,
         seed,
         5,
         x[keep],
         teacher,
-        init=initialize_head(seed, 2 * GROUP),
+        init=initialize_head(seed, width),
     )
 
 

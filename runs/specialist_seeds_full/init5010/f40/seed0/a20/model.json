@@ -1,0 +1,303 @@
+{
+  "source": "runs/homeostatic_repeat_full/f40/seed0",
+  "seed": 5010,
+  "neurons": 20,
+  "calibration": {
+    "epoch": 3,
+    "group": 10,
+    "support": [
+      [
+        22,
+        18
+      ],
+      [
+        23,
+        8
+      ],
+      [
+        22,
+        12
+      ]
+    ],
+    "epochs": [
+      {
+        "mean": 0.6320561252913169,
+        "binary_blocks": [
+          0.6050032916392363,
+          0.6198439241917503,
+          0.6713211600429645
+        ],
+        "cut": 20,
+        "thresholds": [
+          721,
+          1
+        ]
+      },
+      {
+        "mean": 0.6399479747305835,
+        "binary_blocks": [
+          0.5833333333333333,
+          0.6198439241917503,
+          0.7166666666666667
+        ],
+        "cut": -57,
+        "thresholds": [
+          1,
+          65
+        ]
+      },
+      {
+        "mean": 0.6490782386584486,
+        "binary_blocks": [
+          0.5402298850574713,
+          0.6085858585858586,
+          0.7984189723320159
+        ],
+        "cut": 9,
+        "thresholds": [
+          3637,
+          101
+        ]
+      },
+      {
+        "mean": 0.64525793301537,
+        "binary_blocks": [
+          0.6033562166285278,
+          0.6593406593406593,
+          0.6730769230769231
+        ],
+        "cut": 1,
+        "thresholds": [
+          2376,
+          553
+        ]
+      },
+      {
+        "mean": 0.6432059476857519,
+        "binary_blocks": [
+          0.5733333333333334,
+          0.6585067319461444,
+          0.6977777777777778
+        ],
+        "cut": -1,
+        "thresholds": [
+          2533,
+          1142
+        ]
+      }
+    ],
+    "widths": [
+      {
+        "width": null,
+        "gates": [
+          101,
+          101
+        ],
+        "blocks": [
+          0.3454873352916671,
+          0.352770951417352,
+          0.370563699292319
+        ],
+        "mean": 0.3562739953337794,
+        "pooled": 0.3534979475484534,
+        "changed": 0
+      },
+      {
+        "width": 16,
+        "gates": [
+          25,
+          8
+        ],
+        "blocks": [
+          0.3454873352916671,
+          0.352770951417352,
+          0.370563699292319
+        ],
+        "mean": 0.3562739953337794,
+        "pooled": 0.3534979475484534,
+        "changed": 0
+      },
+      {
+        "width": 8,
+        "gates": [
+          17,
+          0
+        ],
+        "blocks": [
+          0.3451293290265574,
+          0.32196813972663796,
+          0.37498033528790237
+        ],
+        "mean": 0.34735926801369926,
+        "pooled": 0.3457545939903174,
+        "changed": 14
+      },
+      {
+        "width": 4,
+        "gates": [
+          13,
+          -4
+        ],
+        "blocks": [
+          0.3451293290265574,
+          0.3205705156875045,
+          0.37719040591902564
+        ],
+        "mean": 0.3476300835443625,
+        "pooled": 0.3458883555632252,
+        "changed": 26
+      },
+      {
+        "width": 2,
+        "gates": [
+          11,
+          -6
+        ],
+        "blocks": [
+          0.3176898910899147,
+          0.3144209699153172,
+          0.3857618344904542
+        ],
+        "mean": 0.33929089849856203,
+        "pooled": 0.3353481644444756,
+        "changed": 31
+      },
+      {
+        "width": 1,
+        "gates": [
+          10,
+          -7
+        ],
+        "blocks": [
+          0.3176898910899147,
+          0.31195098706797586,
+          0.3857618344904542
+        ],
+        "mean": 0.33846757088278157,
+        "pooled": 0.3353838259525504,
+        "changed": 35
+      },
+      {
+        "width": 0,
+        "gates": [
+          9,
+          -8
+        ],
+        "blocks": [
+          0.32162583552364027,
+          0.3107821558991447,
+          0.4057618344904542
+        ],
+        "mean": 0.34605660863774634,
+        "pooled": 0.3441922617731491,
+        "changed": 40
+      }
+    ],
+    "selected": {
+      "width": null,
+      "gates": [
+        101,
+        101
+      ],
+      "blocks": [
+        0.3454873352916671,
+        0.352770951417352,
+        0.370563699292319
+      ],
+      "mean": 0.3562739953337794,
+      "pooled": 0.3534979475484534,
+      "changed": 0
+    }
+  },
+  "audit": {
+    "neuron_model": "AltAILIF",
+    "total_neurons": 119,
+    "total_synapses": 15700,
+    "max_abs_weight": 91,
+    "within_8bit_weights": true,
+    "min_unique_weights_per_neuron": 1,
+    "median_unique_weights_per_neuron": 4.0,
+    "max_unique_weights_per_neuron": 4,
+    "within_4_unique_weights": true,
+    "bias_out_of_range_neurons": 0,
+    "ticks_per_forecast": 11,
+    "output_latency_ticks": 5,
+    "cores_knp_formula": 7,
+    "cores_packed": 9,
+    "fits_prototype_16_cores": true,
+    "fits_full_256_cores": true,
+    "populations": {
+      "head": {
+        "neurons": 70,
+        "synapses": 13242,
+        "unique_input_lines": 768,
+        "max_fanin_per_neuron": 292,
+        "max_unique_weights_per_neuron": 4,
+        "cores_knp_formula": 1,
+        "cores_packed": 3,
+        "do_not_save": false
+      },
+      "compare": {
+        "neurons": 10,
+        "synapses": 2000,
+        "unique_input_lines": 50,
+        "max_fanin_per_neuron": 200,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "winner": {
+        "neurons": 5,
+        "synapses": 20,
+        "unique_input_lines": 10,
+        "max_fanin_per_neuron": 4,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "early": {
+        "neurons": 20,
+        "synapses": 100,
+        "unique_input_lines": 20,
+        "max_fanin_per_neuron": 5,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "flags": {
+        "neurons": 2,
+        "synapses": 320,
+        "unique_input_lines": 40,
+        "max_fanin_per_neuron": 160,
+        "max_unique_weights_per_neuron": 2,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "paths": {
+        "neurons": 7,
+        "synapses": 11,
+        "unique_input_lines": 7,
+        "max_fanin_per_neuron": 2,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "final": {
+        "neurons": 5,
+        "synapses": 7,
+        "unique_input_lines": 7,
+        "max_fanin_per_neuron": 2,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      }
+    },
+    "decision_delay_from_first_input": 14
+  }
+}

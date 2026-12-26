@@ -1,0 +1,4429 @@
+{
+  "runs": {
+    "5003": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.41483662774516655,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.43344614928562936,
+          "pooled seed0": 0.3498526641926275,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.42806025907611706
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": 1,
+            "changes_cal": 2
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": 1,
+            "changes_cal": 13
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 2,
+            "fixed": 2,
+            "lost": 0,
+            "macro_f1": 0.41483662774516655
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 6,
+            "fixed": 2,
+            "lost": 3,
+            "macro_f1": 0.43344614928562936
+          },
+          "pooled seed0": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 8,
+            "fixed": 4,
+            "lost": 3
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22608695652173913,
+            0.15384615384615385,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.20967741935483872,
+            0.14285714285714285,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.15384615384615385,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3498526641926275,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 94,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2629153747085962,
+          "f60/seed1 test": 0.42275329543994716,
+          "f60/seed2 val": 0.2759907340962596,
+          "f60/seed2 test": 0.4670126758658227,
+          "pooled seed0": 0.3498526641926275,
+          "f60 mean val": 0.26561931552472806,
+          "f60 mean test": 0.4308752959940525
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": 13,
+            "changes_cal": 4
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": 0,
+            "changes_cal": 24
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2629153747085962
+          },
+          "f60/seed1 test": {
+            "changed": 3,
+            "fixed": 1,
+            "lost": 2,
+            "macro_f1": 0.42275329543994716
+          },
+          "f60/seed2 val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2759907340962596
+          },
+          "f60/seed2 test": {
+            "changed": 14,
+            "fixed": 5,
+            "lost": 5,
+            "macro_f1": 0.4670126758658227
+          },
+          "pooled seed0": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 3,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 17,
+            "fixed": 6,
+            "lost": 7
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22608695652173913,
+            0.15384615384615385,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.20967741935483872,
+            0.14285714285714285,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.15384615384615385,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3498526641926275,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 94,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5004": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3662002259530689,
+          "f50/seed0 val": 0.42214414871088407,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.25867471678024234,
+          "f60/seed2 test": 0.44708641476309097,
+          "pooled seed0": 0.36462627603717757,
+          "f60 mean val": 0.25921238911780164,
+          "f60 mean test": 0.4286147772123446
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 2,
+            "width": 0,
+            "changes_cal": 43
+          },
+          "f50/seed0": {
+            "epoch": 3,
+            "width": 1,
+            "changes_cal": 21
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": 0,
+            "changes_cal": 14
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 13,
+            "fixed": 2,
+            "lost": 1,
+            "macro_f1": 0.3662002259530689
+          },
+          "f50/seed0 val": {
+            "changed": 9,
+            "fixed": 2,
+            "lost": 1,
+            "macro_f1": 0.42214414871088407
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.25867471678024234
+          },
+          "f60/seed2 test": {
+            "changed": 11,
+            "fixed": 3,
+            "lost": 5,
+            "macro_f1": 0.44708641476309097
+          },
+          "pooled seed0": {
+            "changed": 22,
+            "fixed": 4,
+            "lost": 2
+          },
+          "f60 mean val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean test": {
+            "changed": 11,
+            "fixed": 3,
+            "lost": 5
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8929961089494164,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.23157894736842105,
+            0.2222222222222222,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.2619047619047619,
+            0.16666666666666666,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.20754716981132076,
+            0.3333333333333333,
+            0.375
+          ],
+          "class_f1_3": 0.2222222222222222,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.36462627603717757,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              8,
+              18,
+              64
+            ],
+            [
+              282,
+              98,
+              13,
+              11,
+              8
+            ],
+            [
+              19,
+              14,
+              11,
+              6,
+              3
+            ],
+            [
+              2,
+              3,
+              10,
+              8,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 23,
+            "fp": 110,
+            "fn": 25
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.3422392102388975,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.25867471678024234,
+          "f60/seed2 test": 0.4499050775817538,
+          "pooled seed0": 0.34938552263852946,
+          "f60 mean val": 0.25921238911780164,
+          "f60 mean test": 0.42955433148523214
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": 6,
+            "changes_cal": 34
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": 3,
+            "changes_cal": 7
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 7,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3422392102388975
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.25867471678024234
+          },
+          "f60/seed2 test": {
+            "changed": 4,
+            "fixed": 1,
+            "lost": 2,
+            "macro_f1": 0.4499050775817538
+          },
+          "pooled seed0": {
+            "changed": 7,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean test": {
+            "changed": 4,
+            "fixed": 1,
+            "lost": 2
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.23214285714285715,
+            0.14545454545454545,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.22033898305084745,
+            0.12903225806451613,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.14545454545454545,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.34938552263852946,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              13,
+              13,
+              64
+            ],
+            [
+              282,
+              98,
+              18,
+              6,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              1,
+              4,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 18,
+            "fp": 98,
+            "fn": 30
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5005": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.42862771774825503,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.35692077827113017,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": 16,
+            "changes_cal": 6
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 2,
+            "fixed": 1,
+            "lost": 0,
+            "macro_f1": 0.42862771774825503
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 2,
+            "fixed": 1,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8928464531577373,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.23008849557522124,
+            0.18518518518518517,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.21666666666666667,
+            0.16666666666666666,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.20833333333333334,
+            0.375
+          ],
+          "class_f1_3": 0.18518518518518517,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.35692077827113017,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              18,
+              6,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              13,
+              5,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 20,
+            "fp": 95,
+            "fn": 28
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.34141356245672794,
+          "f50/seed0 val": 0.43487368496983203,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.3603344887209906,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": 0,
+            "changes_cal": 38
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": 3,
+            "changes_cal": 21
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 16,
+            "fixed": 2,
+            "lost": 3,
+            "macro_f1": 0.34141356245672794
+          },
+          "f50/seed0 val": {
+            "changed": 12,
+            "fixed": 4,
+            "lost": 2,
+            "macro_f1": 0.43487368496983203
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 28,
+            "fixed": 6,
+            "lost": 5
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8928464531577373,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.21359223300970873,
+            0.21875,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.22,
+            0.175,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.20754716981132076,
+            0.2916666666666667,
+            0.375
+          ],
+          "class_f1_3": 0.21875,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3603344887209906,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              11,
+              15,
+              64
+            ],
+            [
+              282,
+              98,
+              14,
+              10,
+              8
+            ],
+            [
+              19,
+              14,
+              11,
+              6,
+              3
+            ],
+            [
+              2,
+              3,
+              11,
+              7,
+              1
+            ],
+            [
+              10,
+              0,
+              3,
+              2,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 106,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5006": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.4188716201872794,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.2759907340962596,
+          "f60/seed2 test": 0.45631455046181496,
+          "pooled seed0": 0.3533809552622806,
+          "f60 mean val": 0.2649843948898074,
+          "f60 mean test": 0.43169082244525253
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": 8,
+            "changes_cal": 7
+          },
+          "f60/seed0": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 5,
+            "width": 8,
+            "changes_cal": 4
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 2,
+            "fixed": 1,
+            "lost": 1,
+            "macro_f1": 0.4188716201872794
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2759907340962596
+          },
+          "f60/seed2 test": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.45631455046181496
+          },
+          "pooled seed0": {
+            "changed": 2,
+            "fixed": 1,
+            "lost": 1
+          },
+          "f60 mean val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.21238938053097345,
+            0.18518518518518517,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.2,
+            0.16666666666666666,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.22641509433962265,
+            0.20833333333333334,
+            0.375
+          ],
+          "class_f1_3": 0.18518518518518517,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3533809552622806,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              12,
+              5,
+              3
+            ],
+            [
+              2,
+              3,
+              13,
+              5,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 20,
+            "fp": 95,
+            "fn": 28
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.42344511354126063,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.2759907340962596,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.358725855203161,
+          "f60 mean val": 0.2649843948898074,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 2,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 4,
+            "width": 6,
+            "changes_cal": 14
+          },
+          "f60/seed0": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": 6,
+            "changes_cal": 1
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 8,
+            "fixed": 2,
+            "lost": 1,
+            "macro_f1": 0.42344511354126063
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2759907340962596
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 8,
+            "fixed": 2,
+            "lost": 1
+          },
+          "f60 mean val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8928464531577373,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22429906542056074,
+            0.2,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.2222222222222222,
+            0.16666666666666666,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.22641509433962265,
+            0.25,
+            0.375
+          ],
+          "class_f1_3": 0.2,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.358725855203161,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              14,
+              12,
+              64
+            ],
+            [
+              282,
+              98,
+              16,
+              8,
+              8
+            ],
+            [
+              19,
+              14,
+              12,
+              5,
+              3
+            ],
+            [
+              2,
+              3,
+              12,
+              6,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 21,
+            "fp": 100,
+            "fn": 27
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5007": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.38297131923637695,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.3386820956307545,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 3,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": 2,
+            "changes_cal": 25
+          },
+          "f60/seed0": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 6,
+            "fixed": 1,
+            "lost": 3,
+            "macro_f1": 0.38297131923637695
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 6,
+            "fixed": 1,
+            "lost": 3
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8923974857826998,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.20869565217391303,
+            0.11538461538461539,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.1935483870967742,
+            0.10714285714285714,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.22641509433962265,
+            0.125,
+            0.375
+          ],
+          "class_f1_3": 0.11538461538461539,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3386820956307545,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              12,
+              5,
+              3
+            ],
+            [
+              2,
+              3,
+              15,
+              3,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 18,
+            "fp": 95,
+            "fn": 30
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.3498526641926275,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": 51,
+            "changes_cal": 1
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": 3,
+            "changes_cal": 1
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 2,
+            "fixed": 1,
+            "lost": 1,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 2,
+            "fixed": 1,
+            "lost": 1
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22608695652173913,
+            0.15384615384615385,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.20967741935483872,
+            0.14285714285714285,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.15384615384615385,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3498526641926275,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 94,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5008": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.3498526641926275,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 2,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22608695652173913,
+            0.15384615384615385,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.20967741935483872,
+            0.14285714285714285,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.15384615384615385,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3498526641926275,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 94,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.41424761216984624,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.3528235710765778,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": 26,
+            "changes_cal": 11
+          },
+          "f60/seed0": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 4,
+            "fixed": 1,
+            "lost": 1,
+            "macro_f1": 0.41424761216984624
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 4,
+            "fixed": 1,
+            "lost": 1
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.21621621621621623,
+            0.17857142857142858,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.20689655172413793,
+            0.15625,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.22641509433962265,
+            0.20833333333333334,
+            0.375
+          ],
+          "class_f1_3": 0.17857142857142858,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3528235710765778,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              15,
+              11,
+              64
+            ],
+            [
+              282,
+              98,
+              18,
+              6,
+              8
+            ],
+            [
+              19,
+              14,
+              12,
+              5,
+              3
+            ],
+            [
+              2,
+              3,
+              13,
+              5,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 20,
+            "fp": 97,
+            "fn": 28
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5009": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.40820220829835535,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.34938552263852946,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.4314560554922193
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": 16,
+            "changes_cal": 8
+          },
+          "f60/seed0": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 3,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40820220829835535
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 3,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.23214285714285715,
+            0.14545454545454545,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.22033898305084745,
+            0.12903225806451613,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.14545454545454545,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.34938552263852946,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              16,
+              8,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 97,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.3422392102388975,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.25867471678024234,
+          "f60/seed2 test": 0.44432292454315475,
+          "pooled seed0": 0.34938552263852946,
+          "f60 mean val": 0.25921238911780164,
+          "f60 mean test": 0.4276936138056992
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": 3,
+            "changes_cal": 9
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 5,
+            "width": 0,
+            "changes_cal": 15
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 3,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3422392102388975
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.25867471678024234
+          },
+          "f60/seed2 test": {
+            "changed": 12,
+            "fixed": 3,
+            "lost": 6,
+            "macro_f1": 0.44432292454315475
+          },
+          "pooled seed0": {
+            "changed": 3,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean test": {
+            "changed": 12,
+            "fixed": 3,
+            "lost": 6
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.23214285714285715,
+            0.14545454545454545,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.22033898305084745,
+            0.12903225806451613,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.14545454545454545,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.34938552263852946,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              13,
+              13,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 97,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5010": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.44917169331895773,
+          "pooled seed0": 0.3498526641926275,
+          "f60 mean val": 0.264457385667146,
+          "f60 mean test": 0.42930987006430016
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 3,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": 2,
+            "changes_cal": 3
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.44917169331895773
+          },
+          "pooled seed0": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 1
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22608695652173913,
+            0.15384615384615385,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.20967741935483872,
+            0.14285714285714285,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.15384615384615385,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3498526641926275,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 94,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.42214414871088407,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.25867471678024234,
+          "f60/seed2 test": 0.4481510421435078,
+          "pooled seed0": 0.35849332328205535,
+          "f60 mean val": 0.25921238911780164,
+          "f60 mean test": 0.42896965300581685
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 2,
+            "width": 0,
+            "changes_cal": 26
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 5,
+            "width": 0,
+            "changes_cal": 14
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 11,
+            "fixed": 3,
+            "lost": 2,
+            "macro_f1": 0.42214414871088407
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.25867471678024234
+          },
+          "f60/seed2 test": {
+            "changed": 9,
+            "fixed": 2,
+            "lost": 4,
+            "macro_f1": 0.4481510421435078
+          },
+          "pooled seed0": {
+            "changed": 11,
+            "fixed": 3,
+            "lost": 2
+          },
+          "f60 mean val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean test": {
+            "changed": 9,
+            "fixed": 2,
+            "lost": 4
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8928464531577373,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22641509433962265,
+            0.19672131147540983,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.22641509433962265,
+            0.16216216216216217,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.22641509433962265,
+            0.25,
+            0.375
+          ],
+          "class_f1_3": 0.19672131147540983,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.35849332328205535,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              14,
+              12,
+              64
+            ],
+            [
+              282,
+              98,
+              15,
+              9,
+              8
+            ],
+            [
+              19,
+              14,
+              12,
+              5,
+              3
+            ],
+            [
+              2,
+              3,
+              12,
+              6,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 21,
+            "fp": 101,
+            "fn": 27
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5011": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.4501479818230763,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.25867471678024234,
+          "f60/seed2 test": 0.44432292454315475,
+          "pooled seed0": 0.3668803961860346,
+          "f60 mean val": 0.25921238911780164,
+          "f60 mean test": 0.4276936138056992
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": 8,
+            "changes_cal": 1
+          },
+          "f50/seed0": {
+            "epoch": 4,
+            "width": 0,
+            "changes_cal": 24
+          },
+          "f60/seed0": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 5,
+            "width": 8,
+            "changes_cal": 14
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 7,
+            "fixed": 3,
+            "lost": 0,
+            "macro_f1": 0.4501479818230763
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.25867471678024234
+          },
+          "f60/seed2 test": {
+            "changed": 12,
+            "fixed": 3,
+            "lost": 6,
+            "macro_f1": 0.44432292454315475
+          },
+          "pooled seed0": {
+            "changed": 7,
+            "fixed": 3,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean test": {
+            "changed": 12,
+            "fixed": 3,
+            "lost": 6
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8931457647410955,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.2545454545454545,
+            0.21052631578947367,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.24561403508771928,
+            0.18181818181818182,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.2641509433962264,
+            0.25,
+            0.375
+          ],
+          "class_f1_3": 0.21052631578947367,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3668803961860346,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              15,
+              11,
+              64
+            ],
+            [
+              282,
+              98,
+              16,
+              8,
+              8
+            ],
+            [
+              19,
+              14,
+              14,
+              3,
+              3
+            ],
+            [
+              2,
+              3,
+              12,
+              6,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 21,
+            "fp": 97,
+            "fn": 27
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.34124777080157453,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2481370495854435,
+          "f60/seed1 test": 0.43078231993955995,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.3496687564520512,
+          "f60 mean val": 0.2601661979276824,
+          "f60 mean test": 0.42975082873955434
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 5,
+            "width": 26,
+            "changes_cal": 2
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": 6,
+            "changes_cal": 9
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.34124777080157453
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.2481370495854435
+          },
+          "f60/seed1 test": {
+            "changed": 3,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.43078231993955995
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 1,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean test": {
+            "changed": 3,
+            "fixed": 0,
+            "lost": 1
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8926967973660581,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22807017543859648,
+            0.1509433962264151,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.21311475409836064,
+            0.13793103448275862,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.24528301886792453,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.1509433962264151,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3496687564520512,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              15,
+              11,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              13,
+              4,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 95,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    },
+    "5012": {
+      "A20": {
+        "scores": {
+          "f40/seed0 val": 0.3409590170021825,
+          "f50/seed0 val": 0.42486887496502207,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.40285991667638765,
+          "f60/seed1 val": 0.2610106128038343,
+          "f60/seed1 test": 0.4358980001975551,
+          "f60/seed2 val": 0.25867471678024234,
+          "f60/seed2 test": 0.4734467373498286,
+          "pooled seed0": 0.3535144532076222,
+          "f60 mean val": 0.25921238911780164,
+          "f60 mean test": 0.43740155140792375
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f50/seed0": {
+            "epoch": 1,
+            "width": 8,
+            "changes_cal": 1
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed1": {
+            "epoch": 5,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed2": {
+            "epoch": 5,
+            "width": 4,
+            "changes_cal": 14
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.3409590170021825
+          },
+          "f50/seed0 val": {
+            "changed": 1,
+            "fixed": 1,
+            "lost": 0,
+            "macro_f1": 0.42486887496502207
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.40285991667638765
+          },
+          "f60/seed1 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2610106128038343
+          },
+          "f60/seed1 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4358980001975551
+          },
+          "f60/seed2 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.25867471678024234
+          },
+          "f60/seed2 test": {
+            "changed": 8,
+            "fixed": 3,
+            "lost": 2,
+            "macro_f1": 0.4734467373498286
+          },
+          "pooled seed0": {
+            "changed": 1,
+            "fixed": 1,
+            "lost": 0
+          },
+          "f60 mean val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean test": {
+            "changed": 8,
+            "fixed": 3,
+            "lost": 2
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.8928464531577373,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.2413793103448276,
+            0.1568627450980392,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.2222222222222222,
+            0.14814814814814814,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.2641509433962264,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.1568627450980392,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.3535144532076222,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              16,
+              10,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              14,
+              3,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 93,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      },
+      "A64": {
+        "scores": {
+          "f40/seed0 val": 0.33515315619632163,
+          "f50/seed0 val": 0.4133262763967197,
+          "f60/seed0 val": 0.2579518377693283,
+          "f60/seed0 test": 0.4056125539631864,
+          "f60/seed1 val": 0.2629153747085962,
+          "f60/seed1 test": 0.4359560926427443,
+          "f60/seed2 val": 0.27440970642827545,
+          "f60/seed2 test": 0.4556102496027153,
+          "pooled seed0": 0.345488946263307,
+          "f60 mean val": 0.26509230630206665,
+          "f60 mean test": 0.43239296540288197
+        },
+        "gates": {
+          "f40/seed0": {
+            "epoch": 2,
+            "width": 3,
+            "changes_cal": 26
+          },
+          "f50/seed0": {
+            "epoch": 4,
+            "width": null,
+            "changes_cal": 0
+          },
+          "f60/seed0": {
+            "epoch": 1,
+            "width": 6,
+            "changes_cal": 1
+          },
+          "f60/seed1": {
+            "epoch": 1,
+            "width": 6,
+            "changes_cal": 5
+          },
+          "f60/seed2": {
+            "epoch": 1,
+            "width": 3,
+            "changes_cal": 1
+          }
+        },
+        "edits": {
+          "f40/seed0 val": {
+            "changed": 6,
+            "fixed": 0,
+            "lost": 1,
+            "macro_f1": 0.33515315619632163
+          },
+          "f50/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4133262763967197
+          },
+          "f60/seed0 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2579518377693283
+          },
+          "f60/seed0 test": {
+            "changed": 3,
+            "fixed": 2,
+            "lost": 1,
+            "macro_f1": 0.4056125539631864
+          },
+          "f60/seed1 val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.2629153747085962
+          },
+          "f60/seed1 test": {
+            "changed": 4,
+            "fixed": 1,
+            "lost": 1,
+            "macro_f1": 0.4359560926427443
+          },
+          "f60/seed2 val": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.27440970642827545
+          },
+          "f60/seed2 test": {
+            "changed": 0,
+            "fixed": 0,
+            "lost": 0,
+            "macro_f1": 0.4556102496027153
+          },
+          "pooled seed0": {
+            "changed": 6,
+            "fixed": 0,
+            "lost": 1
+          },
+          "f60 mean val": {
+            "changed": 2,
+            "fixed": 0,
+            "lost": 0
+          },
+          "f60 mean test": {
+            "changed": 7,
+            "fixed": 3,
+            "lost": 2
+          }
+        },
+        "pooled": {
+          "n_samples": 6682,
+          "class_accuracy": 0.892547141574379,
+          "class_f1": [
+            0.947983445589548,
+            0.25620915032679736,
+            0.22018348623853212,
+            0.13793103448275862,
+            0.1651376146788991
+          ],
+          "class_precision": [
+            0.9491387715307117,
+            0.2776203966005666,
+            0.21428571428571427,
+            0.11764705882352941,
+            0.10588235294117647
+          ],
+          "class_recall": [
+            0.9468309288377371,
+            0.23786407766990292,
+            0.22641509433962265,
+            0.16666666666666666,
+            0.375
+          ],
+          "class_f1_3": 0.13793103448275862,
+          "class_f1_4": 0.1651376146788991,
+          "macro_f1": 0.345488946263307,
+          "confusion_matrix": [
+            [
+              5841,
+              238,
+              11,
+              15,
+              64
+            ],
+            [
+              282,
+              98,
+              19,
+              5,
+              8
+            ],
+            [
+              19,
+              14,
+              12,
+              5,
+              3
+            ],
+            [
+              2,
+              3,
+              14,
+              4,
+              1
+            ],
+            [
+              10,
+              0,
+              0,
+              5,
+              9
+            ]
+          ],
+          "zero_baseline": {
+            "description": "always predict class 0 (0000)",
+            "macro_f1": 0.1920161855108552,
+            "class_accuracy": 0.9232265788686023,
+            "f1_0": 0.960080927554276
+          },
+          "3": {
+            "tp": 19,
+            "fp": 100,
+            "fn": 29
+          },
+          "4": {
+            "tp": 9,
+            "fp": 76,
+            "fn": 15
+          }
+        }
+      }
+    }
+  },
+  "global": {
+    "f40/seed0 val": 0.3409590170021825,
+    "f50/seed0 val": 0.4133262763967197,
+    "f60/seed0 val": 0.2579518377693283,
+    "f60/seed0 test": 0.40285991667638765,
+    "f60/seed1 val": 0.2610106128038343,
+    "f60/seed1 test": 0.4358980001975551,
+    "f60/seed2 val": 0.27440970642827545,
+    "f60/seed2 test": 0.4556102496027153,
+    "pooled seed0": 0.3498526641926275,
+    "f60 mean val": 0.264457385667146,
+    "f60 mean test": 0.4314560554922193
+  },
+  "global_pooled": {
+    "n_samples": 6682,
+    "class_accuracy": 0.8926967973660581,
+    "class_f1": [
+      0.947983445589548,
+      0.25620915032679736,
+      0.22608695652173913,
+      0.15384615384615385,
+      0.1651376146788991
+    ],
+    "class_precision": [
+      0.9491387715307117,
+      0.2776203966005666,
+      0.20967741935483872,
+      0.14285714285714285,
+      0.10588235294117647
+    ],
+    "class_recall": [
+      0.9468309288377371,
+      0.23786407766990292,
+      0.24528301886792453,
+      0.16666666666666666,
+      0.375
+    ],
+    "class_f1_3": 0.15384615384615385,
+    "class_f1_4": 0.1651376146788991,
+    "macro_f1": 0.3498526641926275,
+    "confusion_matrix": [
+      [
+        5841,
+        238,
+        16,
+        10,
+        64
+      ],
+      [
+        282,
+        98,
+        19,
+        5,
+        8
+      ],
+      [
+        19,
+        14,
+        13,
+        4,
+        3
+      ],
+      [
+        2,
+        3,
+        14,
+        4,
+        1
+      ],
+      [
+        10,
+        0,
+        0,
+        5,
+        9
+      ]
+    ],
+    "zero_baseline": {
+      "description": "always predict class 0 (0000)",
+      "macro_f1": 0.1920161855108552,
+      "class_accuracy": 0.9232265788686023,
+      "f1_0": 0.960080927554276
+    },
+    "3": {
+      "tp": 19,
+      "fp": 94,
+      "fn": 29
+    },
+    "4": {
+      "tp": 9,
+      "fp": 76,
+      "fn": 15
+    }
+  },
+  "previous": {
+    "pooled seed0": {
+      "homeo": 0.3498526641926275,
+      "specialists": 0.35094229593563564,
+      "a_only": 0.3498526641926275,
+      "a20_blocks": 0.345488946263307,
+      "single_specialist": 0.3658074340604408
+    },
+    "f60 mean val": {
+      "homeo": 0.264457385667146,
+      "specialists": 0.2588306993283345,
+      "a_only": 0.25921238911780164,
+      "a20_blocks": 0.2649843948898074,
+      "single_specialist": 0.2649843948898074
+    },
+    "f60 mean test": {
+      "homeo": 0.4314560554922193,
+      "specialists": 0.43921094848055225,
+      "a_only": 0.43982358126607873,
+      "a20_blocks": 0.445995360064065,
+      "single_specialist": 0.4312763370073367
+    }
+  },
+  "stats": {
+    "f40/seed0 val": {
+      "A20": {
+        "mean": 0.3434831378972712,
+        "sd": 0.007981971118103016,
+        "median": 0.3409590170021825,
+        "min": 0.3409590170021825,
+        "max": 0.3662002259530689,
+        "vs_global": {
+          "delta": 0.0025241208950886385,
+          "ci95": [
+            0.0,
+            0.007572362685265915
+          ],
+          "wins": 1,
+          "ties": 9,
+          "losses": 0
+        }
+      },
+      "A64": {
+        "mean": 0.34070879949433314,
+        "sd": 0.0020179668386841694,
+        "median": 0.3409590170021825,
+        "min": 0.33515315619632163,
+        "max": 0.3422392102388975,
+        "vs_global": {
+          "delta": -0.00025021750784934846,
+          "ci95": [
+            -0.0015767278332727336,
+            0.0006152826000189349
+          ],
+          "wins": 4,
+          "ties": 5,
+          "losses": 1
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.002774338402937987,
+        "ci95": [
+          -0.00774001541489831,
+          0.00034694773825207916
+        ],
+        "wins": 3,
+        "ties": 5,
+        "losses": 2
+      }
+    },
+    "f50/seed0 val": {
+      "A20": {
+        "mean": 0.4175812700159408,
+        "sd": 0.016991302286889245,
+        "median": 0.41609894829199956,
+        "min": 0.38297131923637695,
+        "max": 0.4501479818230763,
+        "vs_global": {
+          "delta": 0.004254993619221126,
+          "ci95": [
+            -0.005907464927800386,
+            0.014234620421104403
+          ],
+          "wins": 5,
+          "ties": 3,
+          "losses": 2
+        }
+      },
+      "A64": {
+        "mean": 0.4174668217772141,
+        "sd": 0.0072559879689566165,
+        "median": 0.4133262763967197,
+        "min": 0.4133262763967197,
+        "max": 0.43487368496983203,
+        "vs_global": {
+          "delta": 0.0041405453804944144,
+          "ci95": [
+            0.00027640073193795913,
+            0.008672257155467189
+          ],
+          "wins": 4,
+          "ties": 6,
+          "losses": 0
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.00011444823872671095,
+        "ci95": [
+          -0.010736602953782563,
+          0.009908781503752847
+        ],
+        "wins": 6,
+        "ties": 1,
+        "losses": 3
+      }
+    },
+    "f60/seed0 val": {
+      "A20": {
+        "mean": 0.2579518377693283,
+        "sd": 0.0,
+        "median": 0.2579518377693283,
+        "min": 0.2579518377693283,
+        "max": 0.2579518377693283,
+        "vs_global": {
+          "delta": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "wins": 0,
+          "ties": 10,
+          "losses": 0
+        }
+      },
+      "A64": {
+        "mean": 0.2579518377693283,
+        "sd": 0.0,
+        "median": 0.2579518377693283,
+        "min": 0.2579518377693283,
+        "max": 0.2579518377693283,
+        "vs_global": {
+          "delta": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "wins": 0,
+          "ties": 10,
+          "losses": 0
+        }
+      },
+      "A64_vs_A20": {
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 10,
+        "losses": 0
+      }
+    },
+    "f60/seed0 test": {
+      "A20": {
+        "mean": 0.4040575877832655,
+        "sd": 0.0037873685855090867,
+        "median": 0.40285991667638765,
+        "min": 0.40285991667638765,
+        "max": 0.41483662774516655,
+        "vs_global": {
+          "delta": 0.00119767110687789,
+          "ci95": [
+            0.0,
+            0.00359301332063367
+          ],
+          "wins": 1,
+          "ties": 9,
+          "losses": 0
+        }
+      },
+      "A64": {
+        "mean": 0.40313518040506746,
+        "sd": 0.0008704603398590199,
+        "median": 0.40285991667638765,
+        "min": 0.40285991667638765,
+        "max": 0.4056125539631864,
+        "vs_global": {
+          "delta": 0.0002752637286798754,
+          "ci95": [
+            0.0,
+            0.0008257911860396261
+          ],
+          "wins": 1,
+          "ties": 9,
+          "losses": 0
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.0009224073781980147,
+        "ci95": [
+          -0.00359301332063367,
+          0.0008257911860396261
+        ],
+        "wins": 1,
+        "ties": 8,
+        "losses": 1
+      }
+    },
+    "f60/seed1 val": {
+      "A20": {
+        "mean": 0.26101061280383425,
+        "sd": 5.851389114294502e-17,
+        "median": 0.2610106128038343,
+        "min": 0.2610106128038343,
+        "max": 0.2610106128038343,
+        "vs_global": {
+          "delta": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "wins": 0,
+          "ties": 10,
+          "losses": 0
+        }
+      },
+      "A64": {
+        "mean": 0.2601042088629476,
+        "sd": 0.0042787483206738,
+        "median": 0.2610106128038343,
+        "min": 0.2481370495854435,
+        "max": 0.2629153747085962,
+        "vs_global": {
+          "delta": -0.0009064039408866991,
+          "ci95": [
+            -0.003671592775041052,
+            0.0007619047619047637
+          ],
+          "wins": 2,
+          "ties": 7,
+          "losses": 1
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.0009064039408866991,
+        "ci95": [
+          -0.003671592775041052,
+          0.0007619047619047637
+        ],
+        "wins": 2,
+        "ties": 7,
+        "losses": 1
+      }
+    },
+    "f60/seed1 test": {
+      "A20": {
+        "mean": 0.4358980001975551,
+        "sd": 0.0,
+        "median": 0.4358980001975551,
+        "min": 0.4358980001975551,
+        "max": 0.4358980001975551,
+        "vs_global": {
+          "delta": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "wins": 0,
+          "ties": 10,
+          "losses": 0
+        }
+      },
+      "A64": {
+        "mean": 0.43407777094051375,
+        "sd": 0.00429242843617321,
+        "median": 0.4358980001975551,
+        "min": 0.42275329543994716,
+        "max": 0.4359560926427443,
+        "vs_global": {
+          "delta": -0.0018202292570413837,
+          "ci95": [
+            -0.004454979453081892,
+            1.161848903784568e-05
+          ],
+          "wins": 1,
+          "ties": 7,
+          "losses": 2
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.0018202292570413837,
+        "ci95": [
+          -0.004454979453081892,
+          1.161848903784568e-05
+        ],
+        "wins": 1,
+        "ties": 7,
+        "losses": 2
+      }
+    },
+    "f60/seed2 val": {
+      "A20": {
+        "mean": 0.26984731230066394,
+        "sd": 0.00772524680944397,
+        "median": 0.27440970642827545,
+        "min": 0.25867471678024234,
+        "max": 0.2759907340962596,
+        "vs_global": {
+          "delta": -0.004562394127611513,
+          "ci95": [
+            -0.009440993788819862,
+            0.0
+          ],
+          "wins": 1,
+          "ties": 6,
+          "losses": 3
+        }
+      },
+      "A64": {
+        "mean": 0.27000541506746234,
+        "sd": 0.007844256007038676,
+        "median": 0.27440970642827545,
+        "min": 0.25867471678024234,
+        "max": 0.2759907340962596,
+        "vs_global": {
+          "delta": -0.004404291360813095,
+          "ci95": [
+            -0.009282891022021445,
+            0.00015810276679841805
+          ],
+          "wins": 2,
+          "ties": 5,
+          "losses": 3
+        }
+      },
+      "A64_vs_A20": {
+        "delta": 0.00015810276679841805,
+        "ci95": [
+          -0.006135893092414824,
+          0.00645209862601166
+        ],
+        "wins": 3,
+        "ties": 5,
+        "losses": 2
+      }
+    },
+    "f60/seed2 test": {
+      "A20": {
+        "mean": 0.4526229468133337,
+        "sd": 0.01033955926718631,
+        "median": 0.4556102496027153,
+        "min": 0.43344614928562936,
+        "max": 0.4734467373498286,
+        "vs_global": {
+          "delta": -0.0029873027893815352,
+          "ci95": [
+            -0.009038907671629914,
+            0.003104541952601414
+          ],
+          "wins": 2,
+          "ties": 4,
+          "losses": 4
+        }
+      },
+      "A64": {
+        "mean": 0.4543053217750531,
+        "sd": 0.006042253341997968,
+        "median": 0.4556102496027153,
+        "min": 0.44432292454315475,
+        "max": 0.4670126758658227,
+        "vs_global": {
+          "delta": -0.0013049278276622111,
+          "ci95": [
+            -0.004714937364121302,
+            0.002280485252621478
+          ],
+          "wins": 1,
+          "ties": 6,
+          "losses": 3
+        }
+      },
+      "A64_vs_A20": {
+        "delta": 0.001682374961719324,
+        "ci95": [
+          -0.005594357982295912,
+          0.010339696230463442
+        ],
+        "wins": 3,
+        "ties": 3,
+        "losses": 4
+      }
+    },
+    "pooled seed0": {
+      "A20": {
+        "mean": 0.35329484698114116,
+        "sd": 0.008100292428148364,
+        "median": 0.351616809727454,
+        "min": 0.3386820956307545,
+        "max": 0.3668803961860346,
+        "vs_global": {
+          "delta": 0.0034421827885136535,
+          "ci95": [
+            -0.0012692213215934663,
+            0.00827118430051094
+          ],
+          "wins": 5,
+          "ties": 3,
+          "losses": 2
+        }
+      },
+      "A64": {
+        "mean": 0.3524011314660457,
+        "sd": 0.005018353931272182,
+        "median": 0.3498526641926275,
+        "min": 0.345488946263307,
+        "max": 0.3603344887209906,
+        "vs_global": {
+          "delta": 0.002548467273418187,
+          "ci95": [
+            -0.00025112172345657046,
+            0.005579654857125141
+          ],
+          "wins": 4,
+          "ties": 2,
+          "losses": 4
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.0008937155150954667,
+        "ci95": [
+          -0.006780229910612599,
+          0.004617946636947504
+        ],
+        "wins": 5,
+        "ties": 2,
+        "losses": 3
+      }
+    },
+    "f60 mean val": {
+      "A20": {
+        "mean": 0.26293658762460886,
+        "sd": 0.002575082269814649,
+        "median": 0.264457385667146,
+        "min": 0.25921238911780164,
+        "max": 0.2649843948898074,
+        "vs_global": {
+          "delta": -0.0015207980425371638,
+          "ci95": [
+            -0.00314699792960661,
+            0.0
+          ],
+          "wins": 1,
+          "ties": 6,
+          "losses": 3
+        }
+      },
+      "A64": {
+        "mean": 0.26268715389991276,
+        "sd": 0.0028213077632223108,
+        "median": 0.264457385667146,
+        "min": 0.25921238911780164,
+        "max": 0.26561931552472806,
+        "vs_global": {
+          "delta": -0.001770231767233249,
+          "ci95": [
+            -0.0034599237177947604,
+            -0.00017592069765981488
+          ],
+          "wins": 3,
+          "ties": 3,
+          "losses": 4
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.0002494337246960854,
+        "ci95": [
+          -0.0020979986197377396,
+          0.0015577503456064132
+        ],
+        "wins": 3,
+        "ties": 5,
+        "losses": 2
+      }
+    },
+    "f60 mean test": {
+      "A20": {
+        "mean": 0.43085951159805147,
+        "sd": 0.002793082047726386,
+        "median": 0.4314560554922193,
+        "min": 0.4276936138056992,
+        "max": 0.43740155140792375,
+        "vs_global": {
+          "delta": -0.0005965438941678669,
+          "ci95": [
+            -0.0020623597505038988,
+            0.001183418000416947
+          ],
+          "wins": 2,
+          "ties": 4,
+          "losses": 4
+        },
+        "ge_044": 0,
+        "ge_previous": 0,
+        "independent": {
+          "count": 1000,
+          "ge_044": 10,
+          "ge_previous": 0,
+          "min": 0.4240680220531907,
+          "max": 0.4413937884308501
+        }
+      },
+      "A64": {
+        "mean": 0.43050609104021137,
+        "sd": 0.001455001886987353,
+        "median": 0.4311656757431359,
+        "min": 0.4276936138056992,
+        "max": 0.43239296540288197,
+        "vs_global": {
+          "delta": -0.0009499644520078954,
+          "ci95": [
+            -0.0018390382106271974,
+            -0.00015455735944913673
+          ],
+          "wins": 1,
+          "ties": 4,
+          "losses": 5
+        },
+        "ge_044": 0,
+        "ge_previous": 0,
+        "independent": {
+          "count": 1000,
+          "ge_044": 0,
+          "ge_previous": 0,
+          "min": 0.4233120455531632,
+          "max": 0.4361937741572511
+        }
+      },
+      "A64_vs_A20": {
+        "delta": -0.00035342055784002847,
+        "ci95": [
+          -0.0018351806347673527,
+          0.0009509736750547948
+        ],
+        "wins": 3,
+        "ties": 3,
+        "losses": 4
+      }
+    }
+  },
+  "checked": 5100,
+  "windows": 539140
+}

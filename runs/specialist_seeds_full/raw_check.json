@@ -1,0 +1,14 @@
+{
+  "windows": {
+    "f40/seed0 val": 1670,
+    "f50/seed0 val": 1671,
+    "f60/seed0 val": 3341,
+    "f60/seed0 test": 4531,
+    "f60/seed1 val": 3341,
+    "f60/seed1 test": 4531,
+    "f60/seed2 val": 3341,
+    "f60/seed2 test": 4531
+  },
+  "scores_checked": 242,
+  "max_abs_difference": 0.0
+}
