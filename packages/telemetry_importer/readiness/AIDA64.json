@@ -1,0 +1,9 @@
+{
+  "status": "not_ready",
+  "usable_minutes": 1,
+  "pairs": 0,
+  "issues": [
+    "too_short"
+  ],
+  "file": "aida64_pc2_win.csv"
+}
