@@ -25,8 +25,10 @@ import numpy as np
 import altai_hardware as ah
 from native_classifier import (
     KNP_VERSION,
-    ordinal_metrics,
-    binary_metrics,
+    compute_metrics,
+    select_column_thresholds,
+    decode_ordinal,
+    ordinal_votes,
     predict_bits_from_potential,
     runtime_env,
     weight_statistics,
@@ -82,18 +84,26 @@ def _quantize_column(column: np.ndarray, target_max: int, max_unique: int) -> tu
 
 
 def quantize_head_weights(
-    weights: np.ndarray, target_max: int = 96, max_unique: int = 4
+    weights: np.ndarray, target_max: int = 96, max_unique: int = 4,
+    *, head_mask: np.ndarray | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     weights = np.asarray(weights, dtype=np.float64)
     if weights.ndim != 2:
         raise ValueError("weights must be a 2-D matrix")
     if not (1 <= target_max <= ah.ALTAI_MAX_WEIGHT_MAG):
         raise ValueError("target_max must fit AltAI 8-bit magnitude")
+    if head_mask is None:
+        head_mask = np.ones_like(weights, dtype=bool)
+    if head_mask.shape != weights.shape or head_mask.dtype != np.bool_ or not head_mask.any(axis=0).all():
+        raise ValueError("expected a boolean head mask with inputs for every neuron")
+    if np.any(weights[~head_mask]):
+        raise ValueError("nonzero weight outside head mask")
     quantized = np.zeros(weights.shape, dtype=np.int32)
     columns = []
     for j in range(weights.shape[1]):
-        q, meta = _quantize_column(weights[:, j], target_max, max_unique)
-        quantized[:, j] = q
+        active = head_mask[:, j]
+        q, meta = _quantize_column(weights[active, j], target_max, max_unique)
+        quantized[active, j] = q
         columns.append(meta)
     return quantized, {
         "target_max_abs_weight": int(target_max),
@@ -112,7 +122,7 @@ def _binary_f1(pred: np.ndarray, target: np.ndarray) -> float:
 
 
 def _macro_f1(pred_bits: np.ndarray, target_bits: np.ndarray) -> float:
-    pred_cls = pred_bits.sum(axis=1)
+    pred_cls = decode_ordinal(pred_bits)
     target_cls = target_bits.sum(axis=1)
     values = []
     for c in range(5):
@@ -137,6 +147,14 @@ def select_quantized_thresholds(
     """Integer threshold selection optimized on the discrete potential values."""
     potentials = np.asarray(potentials, dtype=np.float64)
     target_bits = np.asarray(target_bits, dtype=np.int64)
+    if potentials.shape[1] == 50:
+        return select_column_thresholds(potentials, target_bits, multistart=True)
+    if potentials.shape[1] == 32:
+        if target_bits.shape != (len(potentials), 4):
+            raise ValueError("expected four logical target bits")
+        logical = select_quantized_thresholds(ordinal_votes(potentials), target_bits,
+                                              invalid_penalty=invalid_penalty)
+        return np.repeat(logical, 8)
     n_outputs = target_bits.shape[1]
     candidates: list[np.ndarray] = []
     for j in range(n_outputs):
@@ -161,7 +179,7 @@ def select_quantized_thresholds(
                 best_t = int(t)
         thresholds[j] = best_t
 
-    if n_outputs == 4:
+    if n_outputs in (4, 32):
         def score(ths: np.ndarray) -> float:
             pred = predict_bits_from_potential(potentials, ths)
             return _macro_f1(pred, target_bits) - invalid_penalty * _invalid_share(pred)
@@ -253,15 +271,16 @@ def _build_export_spec(
         weight=weight_i2m,
         delay=1,
     )
-    pre_head = np.repeat(np.arange(n_memory, dtype=np.int32), n_outputs)
-    post_head = np.tile(np.arange(n_outputs, dtype=np.int32), n_memory)
+    # Only connected synapses have nonzero quantized magnitudes.
+    pre_head, post_head = np.nonzero(quantized_head)
+    pre_head, post_head = pre_head.astype(np.int32), post_head.astype(np.int32)
     head_proj = ah.AltAIProjectionSpec(
         name="memory_to_class_head",
         src_pop="memory",
         dst_pop="class_head",
         pre=pre_head,
         post=post_head,
-        weight=quantized_head.reshape(-1).astype(np.int32),
+        weight=quantized_head[pre_head, post_head].astype(np.int32),
         delay=1,
     )
     return ah.AltAINetworkSpec(
@@ -360,10 +379,14 @@ def main() -> int:
     n_outputs = int(run["output_bits"])
     if weights.shape[1] != n_outputs:
         raise ValueError("final weights output count mismatch")
+    head_mask = final["head_mask"] if "head_mask" in final else np.ones_like(weights, dtype=bool)
+    if not np.all(head_mask.sum(axis=0) == run.get("head_fanin", len(weights))):
+        raise ValueError("inconsistent head fan-in")
     quantized, quant_meta = quantize_head_weights(
         weights,
         target_max=args.target_max_weight,
         max_unique=args.max_unique_weights,
+        head_mask=head_mask,
     )
 
     workdir = run_dir / "knp_workdir"
@@ -389,7 +412,7 @@ def main() -> int:
         backend = Path.cwd() / backend
     verifier = Path(__file__).resolve().parent / "verify_exported_graph.py"
 
-    with tempfile.TemporaryDirectory(prefix="knp_altai_export_", dir="/tmp/opencode") as tmp:
+    with tempfile.TemporaryDirectory(prefix="knp_altai_export_") as tmp:
         tmp_path = Path(tmp)
         tmp_spec = tmp_path / "altai_spec.npz"
         ah.save_altai_spec(spec, tmp_spec)
@@ -432,10 +455,7 @@ def main() -> int:
             ref_bits = predict_bits_from_potential(quantized_pot, quantized_thresholds)
             target_bits = np.asarray(events[split]["target_bits"], dtype=np.int64)
             target_classes = np.asarray(events[split]["classes"], dtype=np.int64)
-            if n_outputs == 4:
-                metrics = ordinal_metrics(knp_bits, target_bits, target_classes)
-            else:
-                metrics = binary_metrics(knp_bits, target_bits)
+            metrics = compute_metrics(knp_bits, target_bits, target_classes)
             metrics["exported_knp_vs_numpy_mismatches"] = int(np.count_nonzero(knp_bits != numpy_bits))
             metrics["exported_knp_vs_quantized_readout_mismatches"] = int(
                 np.count_nonzero(knp_bits != ref_bits)
@@ -612,7 +632,7 @@ def main() -> int:
     )
     for split in ("cal", "val", "test"):
         metrics = split_results[split]["metrics"]
-        if n_outputs == 4:
+        if n_outputs in (4, 32, 50):
             print(
                 f"  {split}: macro_f1={metrics['macro_f1']:.4f} "
                 f"acc={metrics['class_accuracy']:.4f} "

@@ -31,12 +31,12 @@ from native_classifier import (
     build_fixed_hidden,
     build_fixed_memory,
     class_counts,
+    column_rewards,
     compute_metrics,
     count_changed_synapses,
     default_cpu_temperature_metrics,
     encode_segment,
     load_revised_carry_memory,
-    ordinal_metrics,
     predict_bits_from_potential,
     print_metrics_summary,
     read_output_spikes,
@@ -46,6 +46,7 @@ from native_classifier import (
     runtime_env,
     select_direct_skip_inputs,
     select_thresholds,
+    sparse_head_mask,
     weight_statistics,
     write_events,
     write_workdir,
@@ -176,10 +177,13 @@ def hardware_audit(
     skip_weights: np.ndarray | None = None,
     hidden: Any | None = None,
     hidden_weights_matrix: np.ndarray | None = None,
+    head_mask: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Audit native float STDP weights against AltAI-2 constraints."""
     weights = np.asarray(weights, dtype=np.float64)
     n_outputs = weights.shape[1]
+    if head_mask is None:
+        head_mask = np.ones_like(weights, dtype=bool)
     skip_pre = np.asarray(skip_pre if skip_pre is not None else [], dtype=np.int64)
     skip_post = np.asarray(skip_post if skip_post is not None else [], dtype=np.int64)
     skip_dense = (
@@ -196,7 +200,7 @@ def hardware_audit(
     ]
     skip_per_output = [int(row.size) for row in skip_selected]
     head_mags = [
-        np.unique(np.round(np.abs(np.concatenate([weights[:, j], skip_selected[j]])), 8))
+        np.unique(np.round(np.abs(np.concatenate([weights[head_mask[:, j], j], skip_selected[j]])), 8))
         for j in range(n_outputs)
     ]
     unique_counts = [int(v.size) for v in head_mags]
@@ -205,12 +209,12 @@ def hardware_audit(
         edges = np.flatnonzero(memory.post == neuron)
         memory_unique[neuron] = np.unique(np.abs(memory.weight[edges])).size
     all_plastic = np.concatenate(
-        [weights.reshape(-1)] + [row.reshape(-1) for row in skip_selected if row.size]
-    ) if any(row.size for row in skip_selected) else weights.reshape(-1)
+        [weights[head_mask]] + [row.reshape(-1) for row in skip_selected if row.size]
+    ) if any(row.size for row in skip_selected) else weights[head_mask]
     zero_weight_synapses = int(np.count_nonzero(all_plastic == 0.0))
     weights_are_integer = bool(np.all(all_plastic == np.round(all_plastic)))
     max_abs = float(np.abs(all_plastic).max()) if all_plastic.size else 0.0
-    head_max_fanin = int(weights.shape[0] + (max(skip_per_output) if skip_per_output else 0))
+    head_max_fanin = int(head_mask.sum(axis=0).max() + (max(skip_per_output) if skip_per_output else 0))
     hidden_pre = np.asarray(hidden.pre if hidden is not None else [], dtype=np.int64)
     hidden_post = np.asarray(hidden.post if hidden is not None else [], dtype=np.int64)
     if hidden_weights_matrix is not None and hidden is not None:
@@ -275,7 +279,7 @@ def hardware_audit(
         "total_synapses": int(
             memory.pre.size
             + (hidden.pre.size if hidden is not None else 0)
-            + n_outputs * weights.shape[0]
+            + head_mask.sum()
             + skip_pre.size
         ),
         "memory_neurons": int(memory.n_memory),
@@ -416,6 +420,11 @@ def _make_args() -> argparse.Namespace:
     parser.add_argument("--stage", type=int, choices=(1, 2), required=True)
     parser.add_argument("--data-dir", default="data/train_test_20-03")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--column-winners", type=int, choices=(2, 10),
+                        help="5x10 class head, reward top 2 or all 10 per target column")
+    parser.add_argument("--head-fanin", type=int, default=0,
+                        help="random memory inputs per population neuron (0 for dense)")
+    parser.add_argument("--population-size", type=int, choices=(1, 8), default=1)
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--backend-path", default=None)
@@ -487,6 +496,14 @@ def _make_args() -> argparse.Namespace:
 
 def main() -> int:
     args = _make_args()
+    if args.column_winners:
+        if args.population_size != 1:
+            raise ValueError("column head and ordinal population are mutually exclusive")
+        args.population_size = 10
+    if args.head_fanin and args.population_size not in (8, 10):
+        raise ValueError("--head-fanin requires --population-size 8 or --column-winners")
+    if args.population_size > 1 and (args.stage != 2 or args.hidden_neurons or args.skip_fanin):
+        raise ValueError("population head requires stage 2 with direct memory-to-head projection")
     if args.epochs < 1:
         raise ValueError("--epochs must be >= 1")
     if args.fit_fraction <= 0 or args.val_fraction <= 0 or args.fit_fraction + args.val_fraction >= 1:
@@ -617,7 +634,7 @@ def main() -> int:
             f"--skip-fanin {args.skip_fanin} exceeds hardware fan-in budget {max_skip_fanin} "
             f"after {plastic_pre_count} pre-head synapses per head neuron"
         )
-    n_outputs = 1 if args.stage == 1 else 4
+    n_outputs = 50 if args.column_winners else (1 if args.stage == 1 else 4 * args.population_size)
     memory_spec = _memory_reference_spec(encoder, memory)
     hidden_spec = (
         _hidden_reference_spec(encoder, memory, hidden) if hidden is not None else None
@@ -633,17 +650,20 @@ def main() -> int:
     ):
         seg = encode_segment(encoder, split, rows, definition)
         bits, target_classes, _ = _stage_transform(args.stage, seg)
+        if args.column_winners:
+            bits = np.eye(5, dtype=np.uint8)[target_classes]
         segments[name] = seg
         transformed[name] = (bits, target_classes, seg["classes"])
+        teacher_bits = np.repeat(bits, args.population_size, axis=1)
         write_events(
             workdir / f"{name}_events.txt",
             seg["input_spikes"],
-            bits,
+            teacher_bits,
         )
         np.savez_compressed(
             root / f"{name}_events.npz",
             input_spikes=np.asarray(seg["input_spikes"], dtype=np.uint8),
-            teacher_bits=bits.astype(np.uint8),
+            teacher_bits=teacher_bits.astype(np.uint8),
             target_bits=bits.astype(np.uint8),
             classes=target_classes.astype(np.int8),
             timestamps=seg["timestamps"],
@@ -658,15 +678,19 @@ def main() -> int:
             "stage_task": (
                 f"binary delta_cpu_temp >= {STAGE1_THRESHOLD_C} C"
                 if args.stage == 1
-                else "four-bit ordinal delta_cpu_temp thresholds"
+                else ("5x10 class WTA" if args.column_winners else "four-bit ordinal delta_cpu_temp thresholds")
             ),
             "split_rows": {name: [rows.start, rows.stop] for name, rows in split_rows.items()},
             "split_policy": "chronological fit/cal/val from train; test is external holdout",
             "encoder_fit_rows": [encoder_rows.start, encoder_rows.stop],
-            "encoder_fit_policy": "fit+cal rows (first 13370 train rows); val/test untouched; Revised Carry 1289 lines",
+            "encoder_fit_policy": (
+                f"fit+cal rows (first {encoder_rows.stop} train rows); "
+                f"val/test untouched; Revised Carry {encoder.n_inputs} lines"
+            ),
             "class_boundary_decision": (
-                "Five ordinal classes kept: class 4 has 74 fit and 22 cal windows, "
-                "so it was not merged with class 3 for this prototype."
+                "Five classes retained. Class 4 has "
+                f"{int((segments['fit']['classes'] == 4).sum())} fit and "
+                f"{int((segments['cal']['classes'] == 4).sum())} cal windows."
                 if args.stage == 2
                 else "Binary stage 1 uses ordinal bit b3 (delta_cpu_temp >= 3 C)."
             ),
@@ -685,14 +709,23 @@ def main() -> int:
         for name in ("fit", "cal", "val", "test"):
             bits = transformed[name][0]
             class_counts_payload[f"{name}_bit_positive"] = {
-                f"b{j + 1}": int(bits[:, j].sum()) for j in range(4)
+                f"b{j + 1}": int(bits[:, j].sum()) for j in range(bits.shape[1])
             }
     _json_write(root / "class_counts.json", class_counts_payload)
 
     initial_weights = np.full(
         (plastic_pre_count, n_outputs), args.initial_weight, dtype=np.float32
     )
-    fit_bits = transformed["fit"][0].astype(np.float64)
+    if args.population_size > 1:
+        # Break within-group symmetry without any host-side weight updates.
+        jitter = np.random.default_rng(args.seed).uniform(-0.05, 0.05, initial_weights.shape)
+        initial_weights[:] = np.clip(initial_weights + jitter, args.w_min, args.w_max)
+    head_mask = np.ones_like(initial_weights, dtype=bool)
+    if args.head_fanin:
+        head_mask = sparse_head_mask(plastic_pre_count, n_outputs, args.head_fanin, args.seed)
+        initial_weights[~head_mask] = 0
+        head_mask.astype(np.uint8).tofile(workdir / "head_mask.u8")
+    fit_bits = np.repeat(transformed["fit"][0], args.population_size, axis=1).astype(np.float64)
     p_bits = np.maximum(fit_bits.mean(axis=0), 1e-9)
     hidden_d_h = None
     hidden_dopa_w = None
@@ -768,8 +801,11 @@ def main() -> int:
     if hidden is not None and hidden.pre.size:
         hidden_selected_mask[hidden.pre, hidden.post] = True
     teacher_dopa_w = np.full(n_outputs, args.dopamine_weight, dtype=np.float32)
+    if args.column_winners:
+        p_bits *= args.column_winners / 10
     head_d_h = (-p_bits * teacher_dopa_w).astype(np.float32)
     helper_config = {
+        "head_fanin": args.head_fanin,
         "teacher_dopamine_weight": 0.0,
         "teacher_excitatory_weight": args.teacher_force_weight,
         "head_threshold": 1,
@@ -823,6 +859,7 @@ def main() -> int:
     np.savez_compressed(
         root / "knp_initial_weights.npz",
         weights=initial_weights,
+        head_mask=head_mask,
         pre=memory.pre,
         post=memory.post,
         head_d_h=head_d_h,
@@ -963,8 +1000,21 @@ def main() -> int:
             "\n".join(hidden_log_lines) + "\n", encoding="utf-8"
         )
 
+    # The memory is frozen. Reuse its teacher-off KNP response to route
+    # dopamine using the head weights at the beginning of each epoch.
+    fit_path = workdir / "fit_events.txt"
+    if args.column_winners == 2:
+        probe = workdir / "fit_probe.u8"
+        run_helper(["eval", workdir, weights_path_in, fit_path, probe])
+        fit_memory = _read_mem_spikes(Path(str(probe) + ".mem.u8"), len(fit_bits), plastic_pre_count)
+        fit_path = workdir / "competitive_events.txt"
     for epoch in range(1, args.epochs + 1):
         epoch_start = time.perf_counter()
+        if args.column_winners == 2:
+            rewards = column_rewards(fit_memory, previous_weights, transformed["fit"][1],
+                                     args.column_winners, [args.seed, epoch])
+            write_events(fit_path, segments["fit"]["input_spikes"], rewards)
+            np.savez_compressed(root / f"rewards_{epoch:02d}.npz", rewards=rewards)
         weights_out = workdir / f"weights_epoch_{epoch:02d}.f32"
         train_spikes_path = workdir / f"train_epoch_{epoch:02d}.u8"
         run_helper(
@@ -972,7 +1022,7 @@ def main() -> int:
                 "train-epoch",
                 workdir,
                 weights_path_in,
-                workdir / "fit_events.txt",
+                fit_path,
                 weights_out,
                 train_spikes_path,
                 "1",
@@ -992,6 +1042,8 @@ def main() -> int:
             ).reshape(memory.n_memory, hidden.n_hidden)
         else:
             hidden_epoch_snapshot = selected_hidden_weights
+        if np.any(weights_epoch[~head_mask]):
+            raise RuntimeError("inactive head weights changed; rebuild the native KNP runner")
         weight_history[f"epoch_{epoch:02d}"] = weights_epoch.copy()
         weight_history[f"skip_epoch_{epoch:02d}"] = skip_epoch.copy()
         changed_memory = count_changed_synapses(previous_weights, weights_epoch)
@@ -1045,10 +1097,10 @@ def main() -> int:
             "quality metric."
         )
         epoch_elapsed = time.perf_counter() - epoch_start
-        score = cal_metrics["macro_f1"] if n_outputs == 4 else cal_metrics["f1"]
+        score = cal_metrics["macro_f1"] if args.stage == 2 else cal_metrics["f1"]
         record = {
             "epoch": epoch,
-            "cal_score_name": "macro_f1" if n_outputs == 4 else "f1",
+            "cal_score_name": "macro_f1" if args.stage == 2 else "f1",
             "cal_score": score,
             "selected_thresholds": thresholds_epoch.tolist(),
             "cal_metrics": cal_metrics,
@@ -1088,6 +1140,7 @@ def main() -> int:
     np.savez_compressed(
         root / "knp_final_weights.npz",
         weights=selected_weights,
+        head_mask=head_mask,
         thresholds=selected_thresholds.astype(np.int32),
         selected_epoch=np.array(selected_epoch, dtype=np.int32),
         head_d_h=head_d_h,
@@ -1211,8 +1264,8 @@ def main() -> int:
     prefix_bits = transformed["cal"][0][:reset_count]
     target_events = workdir / "reset_target_events.txt"
     prefix_events = workdir / "reset_prefix_events.txt"
-    write_events(target_events, target_x, target_bits)
-    write_events(prefix_events, prefix_x, prefix_bits)
+    write_events(target_events, target_x, np.repeat(target_bits, args.population_size, axis=1))
+    write_events(prefix_events, prefix_x, np.repeat(prefix_bits, args.population_size, axis=1))
     a_path = workdir / "reset_clean.u8"
     b_path = workdir / "reset_after_prefix.u8"
     c_path = workdir / "reset_after_explicit.u8"
@@ -1274,6 +1327,7 @@ def main() -> int:
         skip_post=skip_post,
         skip_weights=selected_skip_weights,
         hidden=hidden,
+        head_mask=head_mask,
         hidden_weights_matrix=(
             selected_hidden_weights
             if (hidden is not None and args.hidden_trainable)
@@ -1346,7 +1400,7 @@ def main() -> int:
     # Stage 3 decision: fixed memory is sufficient for this first prototype if
     # teacher-off quality beats the zero baseline; otherwise memory plasticity
     # would be activated in the recommended staged order.
-    if n_outputs == 4:
+    if args.stage == 2:
         quality = {
             name: {
                 "macro_f1": final_metrics[name]["macro_f1"],
@@ -1425,6 +1479,15 @@ def main() -> int:
         "class_thresholds_c": list(definition.thresholds_c),
         "n_classes": 2 if args.stage == 1 else 5,
         "output_bits": n_outputs,
+        "population_size": args.population_size,
+        "head_fanin": args.head_fanin or plastic_pre_count,
+        "logical_bits": 5 if args.column_winners else (4 if args.stage == 2 else 1),
+        "column_winners": args.column_winners,
+        "decoder": (
+            "column_argmax" if args.column_winners
+            else "highest_active_strict_majority" if args.stage == 2 else "binary"
+        ),
+        "initial_jitter": 0.05 if args.population_size > 1 else 0.0,
         "memory": {
             "n_neurons": memory.n_memory,
             "n_synapses": int(memory.pre.size),
@@ -1476,9 +1539,9 @@ def main() -> int:
         "threshold_selection": {
             "selected_on": "cal",
             "integer_thresholds": True,
-            "objective": "cal macro-F1 minus invalid_code_penalty * invalid_code_share",
+            "objective": "cal macro-F1" if args.column_winners else "cal macro-F1 minus invalid_code_penalty * invalid_code_share",
             "invalid_code_penalty": float(args.invalid_code_penalty),
-            "note": "applies to four-bit ordinal output; stage 1 uses binary F1",
+            "note": "one threshold per class" if args.column_winners else "applies to four-bit ordinal output; stage 1 uses binary F1",
         },
         "epochs": args.epochs,
         "selected_epoch": selected_epoch,
@@ -1498,7 +1561,7 @@ def main() -> int:
                 & (np.abs(selected_skip_weights - skip_init_weights) > 1e-7)
             )
         ),
-        "total_plastic_synapses": int(initial_weights.size + len(skip_pre)),
+        "total_plastic_synapses": int(head_mask.sum() + len(skip_pre)),
         "reset_rules": {
             "encoder_reset": "at start of each chronological segment",
             "memory_state": "carry within a continuous segment; reset at segment/device boundaries",

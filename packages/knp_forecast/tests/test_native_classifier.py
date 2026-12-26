@@ -15,6 +15,10 @@ from native_classifier import (
     build_teacher_stream,
     class_counts,
     compute_metrics,
+    column_rewards,
+    column_votes,
+    decode_ordinal,
+    ordinal_votes,
     default_cpu_temperature_metrics,
     make_target,
     predict_bits_from_potential,
@@ -22,6 +26,7 @@ from native_classifier import (
     run_stage0_probe,
     select_direct_skip_inputs,
     select_thresholds,
+    sparse_head_mask,
 )
 from export_native_altai import quantize_head_weights, select_quantized_thresholds
 from telemetry_encoder import MetricCode, TelemetryEncoder
@@ -95,6 +100,88 @@ class NativeClassifierTest(unittest.TestCase):
         self.assertAlmostEqual(metrics["class_accuracy"], 2.0 / 3.0)
         self.assertAlmostEqual(metrics["zero_baseline"]["class_accuracy"], 1.0 / 3.0)
         self.assertGreater(metrics["macro_f1"], 0.0)
+
+    def test_sparse_head_topology_and_quantization(self):
+        mask = sparse_head_mask(336, 32, 42, 0)
+        np.testing.assert_array_equal(mask.sum(axis=0), np.full(32, 42))
+        self.assertEqual(np.unique(mask.T, axis=0).shape[0], 32)
+        self.assertTrue(np.all(mask <= sparse_head_mask(336, 32, 84, 0)))
+        self.assertFalse(np.array_equal(mask, sparse_head_mask(336, 32, 42, 1)))
+        for fanin in (-1, 0, 337):
+            with self.assertRaises(ValueError):
+                sparse_head_mask(336, 32, fanin, 0)
+        weights = np.random.default_rng(3).uniform(-1, 1, mask.shape)
+        with self.assertRaises(ValueError):
+            quantize_head_weights(weights, head_mask=mask)
+        q, _ = quantize_head_weights(weights * mask, head_mask=mask)
+        np.testing.assert_array_equal(q != 0, mask)
+        dense, _ = quantize_head_weights(weights[mask[:, 0], :1])
+        np.testing.assert_array_equal(q[mask[:, 0], 0], dense[:, 0])
+
+    def test_competition_is_restricted_to_target(self):
+        memory = np.eye(5)
+        weights = np.tile(np.arange(50), (5, 1))
+        labels = np.arange(5)
+        rewards = column_rewards(memory, weights, labels, 2, 0)
+        self.assertEqual(rewards.shape, (5, 50))
+        np.testing.assert_array_equal(column_votes(rewards), np.eye(5) * 2)
+        np.testing.assert_array_equal(np.nonzero(rewards)[1], np.arange(50).reshape(5, 10)[:, -2:].ravel())
+        full = column_rewards(memory, weights, labels, 10, 0)
+        np.testing.assert_array_equal(column_votes(full), np.eye(5) * 10)
+
+    def test_column_decoder_and_thresholds(self):
+        x = np.zeros((3, 50), dtype=np.uint8)
+        x[1, 10:12] = x[1, 30:32] = 1
+        x[2, 40:46] = 1
+        labels = np.array([0, 1, 4])
+        targets = np.eye(5)[labels]
+        m = compute_metrics(x, targets, labels)
+        self.assertEqual(m["class_accuracy"], 1)
+        self.assertEqual(m["silence"], 1/3)
+        self.assertEqual(m["active_ties"], 1/3)
+        x[:, 20:23] = 1
+        for fn in (select_thresholds, select_quantized_thresholds):
+            t = fn(x, targets)
+            self.assertEqual(t.shape, (50,))
+            self.assertTrue(np.all(np.ptp(t.reshape(5, 10), axis=1) == 0))
+            self.assertEqual(compute_metrics(predict_bits_from_potential(x, t), targets, labels)["class_accuracy"], 1)
+
+    def test_column_multistart_keeps_original_candidate(self):
+        rng = np.random.default_rng(0)
+        labels = rng.integers(0, 5, 120)
+        targets = np.eye(5)[labels]
+        potentials = rng.integers(-100, 1500, (len(labels), 50))
+        def score(fn):
+            thresholds = fn(potentials, targets)
+            spikes = predict_bits_from_potential(potentials, thresholds)
+            return compute_metrics(spikes, targets, labels)["macro_f1"]
+        self.assertGreaterEqual(score(select_quantized_thresholds), score(select_thresholds))
+
+    def test_highest_active_threshold(self):
+        bits = np.array([[int(c) for c in f"{i:04b}"] for i in range(16)])
+        expected = [0, 4, 3, 4, 2, 4, 3, 4, 1, 4, 3, 4, 2, 4, 3, 4]
+        np.testing.assert_array_equal(decode_ordinal(bits), expected)
+        targets = (np.arange(4) < np.array(expected)[:, None]).astype(int)
+        metrics = compute_metrics(bits, targets, np.array(expected))
+        self.assertEqual(metrics["class_accuracy"], 1.0)
+        self.assertEqual(metrics["invalid_code_share"], 11 / 16)
+
+    def test_population_majority_and_calibration(self):
+        spikes = np.zeros((2, 32), dtype=np.uint8)
+        spikes[0, 24:28] = 1
+        spikes[1, 24:29] = 1
+        bits = np.array([[0]*4, [1]*4])
+        self.assertEqual(compute_metrics(spikes, bits, np.array([0, 4]))["class_accuracy"], 1)
+        potentials = np.random.default_rng(1).integers(0, 8, (30, 32))
+        targets = np.repeat(bits, 15, axis=0)
+        for select in (select_thresholds, select_quantized_thresholds):
+            grouped = select(potentials, targets)
+            logical = select(ordinal_votes(potentials), targets)
+            np.testing.assert_array_equal(grouped, np.repeat(logical, 8))
+            np.testing.assert_array_equal(
+                ordinal_votes(predict_bits_from_potential(potentials, grouped)),
+                predict_bits_from_potential(ordinal_votes(potentials), logical),
+            )
 
     def test_integer_threshold_selection_and_prediction(self):
         potentials = np.array(

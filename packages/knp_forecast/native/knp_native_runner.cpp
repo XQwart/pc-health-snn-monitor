@@ -169,6 +169,7 @@ struct Config
     int n_memory = 0;
     int n_hidden = 0;
     int n_outputs = 0;
+    int head_fanin = 0;
     int input_delay = 1;
     int hidden_delay = 1;
     int plastic_delay = 1;
@@ -191,6 +192,7 @@ struct Config
     int memory_negative_activation_threshold = 32767;
     int head_threshold = 1;
     int head_leak = 0;
+    int presentation_ticks = 1;
     bool head_do_not_save = true;
     bool head_leak_rev = false;
     bool head_saturate = true;
@@ -220,6 +222,7 @@ Config parse_config(const std::string &path)
     c.n_memory = cfg_int(cfg, "n_memory");
     c.n_hidden = cfg_int(cfg, "n_hidden", 0);
     c.n_outputs = cfg_int(cfg, "n_outputs");
+    c.head_fanin = cfg_int(cfg, "head_fanin", 0);
     c.input_delay = cfg_int(cfg, "input_delay", 1);
     c.hidden_delay = cfg_int(cfg, "hidden_delay", 1);
     c.plastic_delay = cfg_int(cfg, "plastic_delay", 1);
@@ -244,6 +247,8 @@ Config parse_config(const std::string &path)
         cfg_int(cfg, "memory_negative_activation_threshold", 32767);
     c.head_threshold = cfg_int(cfg, "head_threshold", 1);
     c.head_leak = cfg_int(cfg, "head_leak", 0);
+    c.presentation_ticks = cfg_int(cfg, "presentation_ticks", 1);
+    if (c.presentation_ticks < 1) throw std::runtime_error("invalid presentation_ticks");
     c.head_do_not_save = cfg_int(cfg, "head_do_not_save", 1) != 0;
     c.head_leak_rev = cfg_int(cfg, "head_leak_rev", 0) != 0;
     c.head_saturate = cfg_int(cfg, "head_saturate", 1) != 0;
@@ -292,6 +297,7 @@ struct Workdir
     std::vector<float> head_d_h;         // optional per-output override
     std::vector<float> teacher_dopa_w;   // optional per-output override
     std::vector<int32_t> head_threshold; // optional per-output override
+    std::vector<size_t> head_edges;
     std::vector<int> skip_pre;           // optional direct input -> head plastic edges
     std::vector<int> skip_post;
     std::vector<float> skip_w_init;      // dense n_inputs x n_outputs
@@ -373,6 +379,25 @@ Workdir load_workdir(const std::string &dir)
     if (!wd.hidden_dopa_w.empty() && static_cast<int>(wd.hidden_dopa_w.size()) != cfg.n_hidden)
         throw std::runtime_error("hidden_dopa_w.f32 size mismatch");
     if (std::ifstream(dir + "/head_d_h.f32").good()) wd.head_d_h = read_binary<float>(dir + "/head_d_h.f32");
+    if (cfg.head_fanin < 0 || cfg.head_fanin > cfg.n_memory)
+        throw std::runtime_error("invalid head fan-in");
+    if (cfg.head_fanin > 0)
+    {
+        if (cfg.n_hidden) throw std::runtime_error("sparse head requires memory inputs");
+        const auto mask = read_binary<uint8_t>(dir + "/head_mask.u8");
+        if (mask.size() != static_cast<size_t>(cfg.n_memory) * cfg.n_outputs)
+            throw std::runtime_error("head mask size mismatch");
+        std::vector<int> counts(cfg.n_outputs, 0);
+        for (size_t i = 0; i < mask.size(); ++i)
+        {
+            if (mask[i] > 1) throw std::runtime_error("invalid head mask value");
+            if (!mask[i]) continue;
+            wd.head_edges.push_back(i);
+            ++counts[i % cfg.n_outputs];
+        }
+        for (int count : counts)
+            if (count != cfg.head_fanin) throw std::runtime_error("head mask fan-in mismatch");
+    }
     if (std::ifstream(dir + "/teacher_dopa_w.f32").good())
         wd.teacher_dopa_w = read_binary<float>(dir + "/teacher_dopa_w.f32");
     if (std::ifstream(dir + "/head_threshold.i32").good())
@@ -492,6 +517,8 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
 {
     const auto &cfg = wd.cfg;
     const int n_samples = static_cast<int>(inputs.size());
+    if (cfg.presentation_ticks > 1 && n_samples % cfg.presentation_ticks != 0)
+        throw std::runtime_error("incomplete presentation window");
     if (static_cast<int>(teacher.size()) != n_samples)
         throw std::runtime_error("input/teacher sample count mismatch");
     const int plastic_pre_count = cfg.n_hidden > 0 ? cfg.n_hidden : cfg.n_memory;
@@ -548,7 +575,7 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     head_default.activation_threshold_ = static_cast<uint16_t>(std::clamp(cfg.head_threshold, 1, 65535));
     head_default.potential_leak_ = static_cast<int16_t>(std::clamp(cfg.head_leak, -32768, 32767));
     head_default.potential_reset_value_ = 0;
-    head_default.negative_activation_threshold_ = 32767;
+    head_default.negative_activation_threshold_ = cfg.presentation_ticks > 1 ? 0 : 32767;
     head_default.is_diff_ = false;
     head_default.is_reset_ = true;
     head_default.leak_rev_ = cfg.head_leak_rev;
@@ -655,13 +682,15 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     plastic_params.rule_.last_spike_step_ = 0;
     plastic_params.rule_.had_hebbian_update_ = false;
     plastic_params.rule_.has_contributed_ = false;
-    const size_t n_plastic = static_cast<size_t>(plastic_pre_count) * cfg.n_outputs;
+    const size_t n_plastic = cfg.head_fanin ? wd.head_edges.size()
+                                            : static_cast<size_t>(plastic_pre_count) * cfg.n_outputs;
     const core::UID plastic_pre_uid = has_hidden ? hidden_uid : mem_uid;
     core::Projection<PlasticSynapse> plastic(
         plastic_uid, plastic_pre_uid, head_uid,
         [&](size_t idx) -> std::optional<core::Projection<PlasticSynapse>::Synapse>
         {
             PlasticParams p = plastic_params;
+            if (cfg.head_fanin) idx = wd.head_edges[idx];
             const int pre = static_cast<int>(idx / cfg.n_outputs);
             const int post = static_cast<int>(idx % cfg.n_outputs);
             p.weight_ = weights_in[static_cast<size_t>(pre) * cfg.n_outputs + post];
@@ -889,7 +918,8 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
             core::messaging::SpikeData data;
             if (step < inputs.size())
                 data.insert(data.end(), inputs[step].begin(), inputs[step].end());
-            if (teacher_enabled && step < teacher.size())
+            if (teacher_enabled && step < teacher.size() &&
+                (step + 1) % cfg.presentation_ticks == 0)
             {
                 for (size_t i = 0; i < teacher[step].size(); ++i)
                 {
@@ -912,10 +942,23 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
     auto &output = executor.get_loader().get_output_channel(output_ch_uid);
 
     const int total_steps = n_samples + cfg.output_delay_ticks;
-    executor.start([total_steps](core::Step step) { return step < static_cast<core::Step>(total_steps); });
-
+    // OutputChannel::update copies the entire unread buffer on each KNP
+    // step. Drain bounded batches without restarting the executor or STDP.
+    std::vector<core::messaging::SpikeMessage> messages;
+    core::Step first = 0;
+    auto drain = [&](core::Step end)
+    {
+        auto batch = output.read_some_from_buffer(first, end);
+        for (auto &msg : batch) messages.push_back(std::move(msg));
+        first = end + 1;
+    };
+    executor.start([&](core::Step step)
+    {
+        if (step > 128 && step % 128 == 0) drain(step - 129);
+        return step < static_cast<core::Step>(total_steps);
+    });
     output.update();
-    const auto messages = output.read_some_from_buffer(0, static_cast<core::Step>(total_steps + 100));
+    drain(static_cast<core::Step>(total_steps + 100));
     PassResult result;
     result.spikes.assign(static_cast<size_t>(n_samples) * cfg.n_outputs, 0);
     result.memory_spikes.assign(static_cast<size_t>(n_samples) * cfg.n_memory, 0);

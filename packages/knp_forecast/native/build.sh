@@ -9,9 +9,9 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 KNP_SOURCE_ROOT="${KNP_SOURCE_ROOT:-/tmp/opencode/knp-rt}"
 BOOST_INCLUDE="${BOOST_INCLUDE:-/tmp/opencode/boost-root/usr/include}"
 RUNTIME_LIB_DIR="${KNP_RUNTIME_LIB_DIR:-$ROOT/docker/runtime/bin}"
-EXTRA_LIB_DIR="${KNP_EXTRA_LIB_DIR:-/home/gintoki/.gemini/antigravity/brain/926d0167-6ec0-4c31-9f53-50bc11c57b6c/scratch/apt_libs/rootfs/usr/lib/x86_64-linux-gnu}"
-OUT="${KNP_NATIVE_OUT:-$ROOT/build/native/knp_native_runner}"
-SPDLOG_INCLUDE="${SPDLOG_INCLUDE:-/home/gintoki/.local/share/Trash/files/knp/knp-platform/build/_deps/cache/spdlog/d7e5/include}"
+EXTRA_LIB_DIR="${KNP_EXTRA_LIB_DIR:-}"
+OUT="${KNP_NATIVE_OUT:-${KNP_NATIVE_RUNNER:-$ROOT/build/native/knp_native_runner}}"
+SPDLOG_INCLUDE="${SPDLOG_INCLUDE:-}"
 
 if [[ ! -d "$KNP_SOURCE_ROOT/knp" ]]; then
   echo "KNP source tree not found at $KNP_SOURCE_ROOT (set KNP_SOURCE_ROOT)" >&2

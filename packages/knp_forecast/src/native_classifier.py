@@ -41,12 +41,12 @@ ORDINAL_NAMES = (
 STAGE1_THRESHOLD_C = 3.0
 KNP_VERSION = "2.0.0"
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_BACKEND = REPO_ROOT / "docker/runtime/bin/libknp-cpu-single-threaded-backend.so.2.0.0"
-DEFAULT_NATIVE_RUNNER = REPO_ROOT / "build/native/knp_native_runner"
-DEFAULT_EXTRA_LIB_DIR = Path(
-    "/home/gintoki/.gemini/antigravity/brain/926d0167-6ec0-4c31-9f53-50bc11c57b6c/"
-    "scratch/apt_libs/rootfs/usr/lib/x86_64-linux-gnu"
-)
+RUNTIME_LIB_DIR = Path(os.environ.get("KNP_RUNTIME_LIB_DIR", REPO_ROOT / "docker/runtime/bin"))
+DEFAULT_BACKEND = Path(os.environ.get(
+    "KNP_CPU_BACKEND", RUNTIME_LIB_DIR / "libknp-cpu-single-threaded-backend.so.2.0.0"
+))
+DEFAULT_NATIVE_RUNNER = Path(os.environ.get("KNP_NATIVE_RUNNER", REPO_ROOT / "build/native/knp_native_runner"))
+DEFAULT_EXTRA_LIB_DIR = Path(os.environ.get("KNP_EXTRA_LIB_DIR", RUNTIME_LIB_DIR))
 
 
 @dataclass(frozen=True)
@@ -454,7 +454,7 @@ def load_revised_carry_memory(
 
 def runtime_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
     env = os.environ.copy()
-    lib_dirs = [str(REPO_ROOT / "docker/runtime/bin")]
+    lib_dirs = [str(RUNTIME_LIB_DIR), str(DEFAULT_BACKEND.parent)]
     if DEFAULT_EXTRA_LIB_DIR.is_dir():
         lib_dirs.append(str(DEFAULT_EXTRA_LIB_DIR))
     existing = env.get("LD_LIBRARY_PATH", "")
@@ -485,8 +485,8 @@ def resolve_native_runner(path: str | Path | None = None) -> Path:
         candidate = Path(os.environ["KNP_NATIVE_RUNNER"])
     else:
         candidate = DEFAULT_NATIVE_RUNNER
+    build_script = REPO_ROOT / "packages/knp_forecast/native/build.sh"
     if not candidate.is_file():
-        build_script = REPO_ROOT / "packages/knp_forecast/native/build.sh"
         subprocess.run([str(build_script)], check=True)
     if not candidate.is_file():
         raise FileNotFoundError(
@@ -723,7 +723,9 @@ def read_output_spikes(path: str | Path, n_samples: int, n_outputs: int) -> np.n
 
 
 def print_metrics_summary(metrics: Mapping[str, Any], name: str) -> None:
-    if "macro_f1" in metrics:
+    if "silence" in metrics:
+        print(f"{name}: macro_f1={metrics['macro_f1']:.4f} silence={metrics['silence']:.4f}")
+    elif "macro_f1" in metrics:
         bits = ", ".join(f"{v:.3f}" for v in metrics["bit_f1"])
         print(
             f"{name}: macro_f1={metrics['macro_f1']:.4f} "
@@ -741,6 +743,112 @@ def _safe_div(num: float, den: float, default: float = 0.0) -> float:
     return float(num / den) if den else default
 
 
+def sparse_head_mask(n_pre: int, n_outputs: int, fanin: int, seed: int) -> np.ndarray:
+    """Independent permutations per neuron, nested subsets across fan-ins."""
+    if not 1 <= fanin <= n_pre:
+        raise ValueError("head fan-in must be between 1 and the input count")
+    rng = np.random.default_rng([seed, 48])
+    mask = np.zeros((n_pre, n_outputs), dtype=bool)
+    for j in range(n_outputs):
+        mask[rng.permutation(n_pre)[:fanin], j] = True
+    return mask
+
+
+def ordinal_votes(values: np.ndarray) -> np.ndarray:
+    """Fifth largest of eight potentials meets t iff at least five meet t.
+
+    All units of a group share a threshold. This also pools binary spikes.
+    """
+    values = np.asarray(values)
+    if values.ndim != 2 or values.shape[1] not in (4, 32):
+        raise ValueError("expected four single neurons or four groups of eight")
+    if values.shape[1] == 4:
+        return values
+    return np.partition(values.reshape(-1, 4, 8), 3, axis=2)[:, :, 3]
+
+
+def decode_ordinal(bits: np.ndarray) -> np.ndarray:
+    """Close gaps below the highest active threshold, preserving valid codes."""
+    bits = np.asarray(bits)
+    if bits.ndim != 2 or bits.shape[1] != 4:
+        raise ValueError("expected four ordinal bits per sample")
+    return ((bits > 0) * np.arange(1, 5)).max(axis=1)
+
+
+def column_rewards(memory, weights, classes, winners, seed):
+    """Gate teacher lines by the strongest fit responses at epoch start."""
+    if winners not in (2, 10) or weights.shape != (memory.shape[1], 50):
+        raise ValueError("expected 5 columns of 10 with 2 or 10 winners")
+    rows = np.arange(len(memory))
+    scores = (memory.astype(np.float64) @ weights.astype(np.float64)).reshape(-1, 5, 10)
+    active = scores[rows, classes]
+    # Randomize exact ties only, e.g. when all memory neurons are silent.
+    ties = np.random.default_rng(seed).random(active.shape)
+    order = np.lexsort((ties, -active), axis=1)
+    rewards = np.zeros_like(scores, dtype=np.uint8)
+    rewards[rows[:, None], classes[:, None], order[:, :winners]] = 1
+    return rewards.reshape(-1, 50)
+
+
+def column_votes(spikes):
+    """Count votes in each class. Argmax favors the lower index on ties."""
+    spikes = np.asarray(spikes)
+    if spikes.ndim != 2 or spikes.shape[1] != 50:
+        raise ValueError("expected 50 class spikes per sample")
+    return (spikes.reshape(-1, 5, 10) > 0).sum(axis=2)
+
+
+def select_column_thresholds(potentials, targets, *, multistart=False):
+    """Calibrate five shared integer thresholds on teacher-off cal spikes."""
+    potentials = np.asarray(potentials, dtype=np.float64)
+    if potentials.ndim != 2 or potentials.shape[1] != 50:
+        raise ValueError("expected 50 potentials per sample")
+    x = potentials.reshape(-1, 5, 10)
+    if (targets.shape != (len(x), 5) or not np.all(targets.sum(axis=1) == 1)
+            or not np.all((targets == 0) | (targets == 1))):
+        raise ValueError("expected five one-hot targets")
+    labels = targets.argmax(axis=1)
+
+    def score(votes):
+        cm = np.bincount(5 * labels + votes.argmax(axis=1), minlength=25).reshape(5, 5)
+        return np.mean(2 * cm.diagonal() / np.maximum(1, cm.sum(0) + cm.sum(1)))
+
+    candidates = []
+    for j in range(5):
+        vals = np.unique(np.clip(np.floor(x[:, j]).astype(np.int64) + 1, 1, 65535))
+        if len(vals) > 64:
+            vals = vals[np.linspace(0, len(vals)-1, 64).astype(int)]
+        candidates.append(np.unique(np.r_[1, vals]))
+    starts = [np.ones(5, dtype=np.int32)]
+    if multistart:
+        # Quantized potentials have a different scale for each output column.
+        peaks = x.max(axis=2)
+        for q in (0.90, 0.99, 0.999, 1.0):
+            starts.append(np.clip(np.floor(np.quantile(peaks, q, axis=0)) + 1,
+                                  1, 65535).astype(np.int32))
+    counts = [[(x[:, j] >= t).sum(axis=1) for t in ts] for j, ts in enumerate(candidates)]
+    top = -1
+    for initial in starts:
+        trial = initial.copy()
+        votes = (x >= trial[None, :, None]).sum(axis=2)
+        best = score(votes)
+        for _ in range(4):
+            start = best
+            for j in range(5):
+                for t, count in zip(candidates[j], counts[j]):
+                    votes[:, j] = count
+                    value = score(votes)
+                    if value > best + 1e-12:
+                        best = value
+                        trial[j] = t
+                votes[:, j] = (x[:, j] >= trial[j]).sum(axis=1)
+            if best == start:
+                break
+        if best > top:
+            top, thresholds = best, trial
+    return np.repeat(thresholds, 10)
+
+
 def ordinal_metrics(
     spikes: np.ndarray,
     target_bits: np.ndarray,
@@ -750,8 +858,9 @@ def ordinal_metrics(
     spikes = np.asarray(spikes, dtype=np.int64)
     target_bits = np.asarray(target_bits, dtype=np.int64)
     target_classes = np.asarray(target_classes, dtype=np.int64)
-    if spikes.shape[1] != 4:
-        raise ValueError("ordinal_metrics expects four output bits")
+    spikes = ordinal_votes(spikes)
+    if target_bits.shape != spikes.shape:
+        raise ValueError("expected four logical target bits")
     pred_bits = (spikes > 0).astype(np.int64)
     bit_f1 = []
     bit_precision = []
@@ -770,9 +879,24 @@ def ordinal_metrics(
         bit_recall.append(recall)
         bit_accuracy.append(float((p == y).mean()))
 
-    # Ordinal code b1..b4 must be non-increasing; decode by number of ones.
+    # Ordinal code b1..b4 must be non-increasing; report violations before closing gaps.
     valid = np.all(pred_bits[:, :-1] >= pred_bits[:, 1:], axis=1)
-    pred_classes = pred_bits.sum(axis=1)
+    pred_classes = decode_ordinal(pred_bits)
+    return {
+        **_class_metrics(pred_classes, target_classes),
+        "bit_f1": bit_f1,
+        "bit_precision": bit_precision,
+        "bit_recall": bit_recall,
+        "bit_accuracy": bit_accuracy,
+        "bit_pred_rate": [float(pred_bits[:, j].mean()) for j in range(4)],
+        "bit_target_rate": [float(target_bits[:, j].mean()) for j in range(4)],
+        "exact_bit_code_accuracy": float(np.all(pred_bits == target_bits, axis=1).mean()),
+        "valid_ordinal_code_share": float(valid.mean()),
+        "invalid_code_share": float((~valid).mean()),
+    }
+
+
+def _class_metrics(pred_classes, target_classes):
     class_f1 = []
     class_precision = []
     class_recall = []
@@ -794,15 +918,6 @@ def ordinal_metrics(
     baseline_f0 = _safe_div(2 * baseline_tp, 2 * baseline_tp + baseline_fp)
     return {
         "n_samples": int(n),
-        "bit_f1": bit_f1,
-        "bit_precision": bit_precision,
-        "bit_recall": bit_recall,
-        "bit_accuracy": bit_accuracy,
-        "bit_pred_rate": [float(pred_bits[:, j].mean()) for j in range(4)],
-        "bit_target_rate": [float(target_bits[:, j].mean()) for j in range(4)],
-        "exact_bit_code_accuracy": float(np.all(pred_bits == target_bits, axis=1).mean()),
-        "valid_ordinal_code_share": float(valid.mean()),
-        "invalid_code_share": float((~valid).mean()),
         "class_accuracy": float((pred_classes == target_classes).mean()),
         "class_f1": class_f1,
         "class_precision": class_precision,
@@ -855,11 +970,19 @@ def compute_metrics(
     target_bits: np.ndarray,
     target_classes: np.ndarray,
 ) -> dict[str, Any]:
-    if spikes.shape[1] == 4:
+    if spikes.shape[1] == 50:
+        votes = column_votes(spikes)
+        peaks = votes.max(axis=1)
+        return {
+            **_class_metrics(votes.argmax(axis=1), target_classes),
+            "silence": float((peaks == 0).mean()),
+            "active_ties": float(((peaks > 0) & ((votes == peaks[:, None]).sum(1) > 1)).mean()),
+        }
+    if spikes.shape[1] in (4, 32):
         return ordinal_metrics(spikes, target_bits, target_classes)
     if spikes.shape[1] == 1:
         return binary_metrics(spikes, target_bits)
-    raise ValueError("supported outputs are 1 binary bit or 4 ordinal bits")
+    raise ValueError("supported heads: binary, ordinal 4x1/4x8, class WTA 5x10")
 
 
 def predict_bits_from_potential(
@@ -877,7 +1000,7 @@ def _f1_from_bits(pred: np.ndarray, y: np.ndarray) -> float:
 
 
 def _macro_f1_from_bits(pred_bits: np.ndarray, target_bits: np.ndarray) -> float:
-    pred_cls = pred_bits.sum(axis=1)
+    pred_cls = decode_ordinal(pred_bits)
     true_cls = target_bits.sum(axis=1)
     f1s = []
     for c in range(5):
@@ -916,6 +1039,12 @@ def select_thresholds(
     target_bits = np.asarray(target_bits, dtype=np.int64)
     if n_outputs is None:
         n_outputs = target_bits.shape[1]
+    if potentials.shape[1] == 50:
+        return select_column_thresholds(potentials, target_bits)
+    if potentials.shape[1] == 32 and n_outputs in (4, 32):
+        logical = select_thresholds(ordinal_votes(potentials), target_bits,
+                                    n_outputs=4, invalid_code_penalty=invalid_code_penalty)
+        return np.repeat(logical, 8)
     if potentials.shape[1] != n_outputs or target_bits.shape[1] != n_outputs:
         raise ValueError("potential/target output count mismatch")
     candidates: list[np.ndarray] = []
