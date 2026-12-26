@@ -2,7 +2,9 @@
 
 import argparse
 import multiprocessing
+import shutil
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import altai_hardware as ah
@@ -23,35 +25,54 @@ from predict_hybrid10 import predict
 
 MEM = Path("runs/hybrid10_full")
 BASE = Path("runs/homeostatic256_full")
+BOTH = Path("runs/epoch_quantized_full")
 
 
-def fit(out):
+def hidden_files(fold):
+    splits = ["fit", "cal", "val"] + (["test"] if fold == "f60" else [])
+    return ["features.json", "expansion.npz", *(f"{s}_hidden.npz" for s in splits)]
+
+
+def fit(out, *, hidden_only=False):
     seed = int(out.name.removeprefix("seed"))
     source = MEM / out.parent.name / "ordinal"
     ref = BASE / out.parent.name / out.name
     out.mkdir()
-    train_hidden(source, out, seed, quantize_between_epochs=True)
-    export(source, out)
-    train(source, out, seed, "global", quantize_between_epochs=True)
-    for layer in ("hidden", "global"):
+    frozen = BOTH / out.parent.name / out.name
+    if hidden_only:
+        # Reuse the exact input stream of the two-layer quantization experiment.
+        for name in hidden_files(out.parent.name):
+            shutil.copyfile(frozen / name, out / name)
+        dump(out / "hidden_source.json", {"source": str(frozen), "epoch": 5})
+    else:
+        train_hidden(source, out, seed, quantize_between_epochs=True)
+        export(source, out)
+    train(source, out, seed, "global", quantize_between_epochs=not hidden_only)
+    for layer in ["global"] if hidden_only else ["hidden", "global"]:
         with (
             np.load(out / layer / "initial.npz") as a,
             np.load(ref / layer / "initial.npz") as b,
         ):
             for k in ("head_mask", "weights"):
                 np.testing.assert_array_equal(a[k], b[k])
+    if hidden_only:
+        with (
+            np.load(frozen / "global/epoch1.npz") as a,
+            np.load(out / "global/epoch1.npz") as b,
+        ):
+            np.testing.assert_array_equal(a["weights"], b["weights"])
     for epoch in range(1, 6):
         candidate(source, out, epoch)
 
 
-def fit_all(root, jobs):
+def fit_all(root, jobs, *, hidden_only=False):
     root.mkdir(parents=True, exist_ok=False)
     for fold in ("f40", "f50", "f60"):
         prepare_fold(MEM / fold, root / fold)
     with ProcessPoolExecutor(
         jobs, mp_context=multiprocessing.get_context("spawn")
     ) as pool:
-        list(pool.map(fit, [root / r for r in RUNS]))
+        list(pool.map(partial(fit, hidden_only=hidden_only), [root / r for r in RUNS]))
 
 
 def evaluate(root, r, raw_dir):
@@ -109,12 +130,20 @@ def main():
         "--stage", choices=["all", "fit", "evaluate", "report"], default="all"
     )
     parser.add_argument("--raw", type=Path)
+    parser.add_argument(
+        "--hidden-only",
+        action="store_true",
+        help="Reuse quantized Hidden and train Global with float32 between epochs",
+    )
     args = parser.parse_args()
     if args.stage in ("all", "fit"):
-        fit_all(args.output, args.jobs)
+        fit_all(args.output, args.jobs, hidden_only=args.hidden_only)
     if args.stage == "fit":
         return
-    from compare_epoch_quantized import compare
+    if args.hidden_only:
+        from compare_hidden_quantized import compare
+    else:
+        from compare_epoch_quantized import compare
 
     if args.stage in ("all", "evaluate"):
         for r in RUNS:

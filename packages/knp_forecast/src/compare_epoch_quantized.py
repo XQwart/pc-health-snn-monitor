@@ -23,7 +23,7 @@ KEYS = [*PREV_KEYS, NEW]
 LABELS = [*PREV_LABELS, "Квантование по эпохам"]
 
 
-def audit_layer(out, r, layer):
+def audit_layer(out, r, layer, *, quantized=True):
     d = out / layer
     old = BASE / r / layer
     log = read(d / "training.json")
@@ -40,6 +40,8 @@ def audit_layer(out, r, layer):
         eligible = hidden_teacher(y)
         with np.load(old / "epoch1.npz") as a, np.load(d / "epoch1.npz") as b:
             np.testing.assert_array_equal(a["weights"], b["weights"])
+    if not quantized and any(d.glob("transition*.npz")):
+        raise ValueError("unexpected intermediate quantization")
     errors = []
     for epoch, row in enumerate(log["epochs"], 1):
         if layer == "hidden":
@@ -54,6 +56,11 @@ def audit_layer(out, r, layer):
         changed = int((np.abs(previous - trained) > 1e-7).sum())
         if row["changed"] != changed or trained[~mask].any():
             raise ValueError("invalid STDP weight changes")
+        if not quantized:
+            if "projection_mae" in row or trained.dtype != np.float32:
+                raise ValueError("expected full precision feedback")
+            previous = trained
+            continue
         if epoch == 5:
             break
         previous, codes, scales = project(trained, mask)
@@ -117,21 +124,23 @@ def pair(out, r, split):
         }
 
 
-def compare(root):
+def summarize(root, keys, archive_root, audit_run, load_pair):
+    """Use the same chronological folds and verify every archived column."""
+    new = keys[-1]
     folds, rows, diag = [], {}, {}
     checked = raw = 0
     for r in RUNS:
         out = root / r
         log = read(out / "metrics.json")
-        diag[r] = audit(out, r)
+        diag[r] = audit_run(out, r)
         for split in ["val", "test"] if r.startswith("f60") else ["val"]:
-            a = pair(out, r, split)
+            a = load_pair(out, r, split)
             if log[split]["mismatches"] or log[split]["checked"] != len(a["y"]):
                 raise ValueError("unverified split")
             checked += len(a["y"])
             raw += log[split]["raw_windows"]
             diag[r][split] = {k: int(a[k].sum()) for k in ["silent", "base_silent"]}
-            rows[r + " " + split] = [summary(a[k], a["y"])["macro_f1"] for k in KEYS]
+            rows[r + " " + split] = [summary(a[k], a["y"])["macro_f1"] for k in keys]
             if split == "val" and r in RUNS[:3]:
                 folds.append(a)
     for split in ["val", "test"]:
@@ -142,19 +151,19 @@ def compare(root):
     if not np.all(np.diff(a["timestamps"]) > 0):
         raise ValueError("validation overlap")
     y = a["y"]
-    pooled = {k: summary(a[k], y) for k in [*KEYS, "new_zero", "new_retuned"]}
-    rows["pooled seed0"] = [pooled[k]["macro_f1"] for k in KEYS]
-    archive = read(PREV / "comparison.json")
-    if archive["columns"] != PREV_KEYS:
+    pooled = {k: summary(a[k], y) for k in [*keys, "new_zero", "new_retuned"]}
+    rows["pooled seed0"] = [pooled[k]["macro_f1"] for k in keys]
+    archive = read(archive_root / "comparison.json")
+    if archive["columns"] != keys[:-1]:
         raise ValueError("mismatched model names")
     for key, row in rows.items():
         np.testing.assert_allclose(
             row[:-1], archive["macro_f1"][key], rtol=0, atol=1e-12
         )
-    ci = paired_interval(folds, KEYS)
-    changed = a[REF] != a[NEW]
-    result = {
-        "columns": KEYS,
+    ci = paired_interval(folds, keys)
+    changed = a[REF] != a[new]
+    return {
+        "columns": keys,
         "macro_f1": rows,
         "pooled": pooled,
         "ci95": ci,
@@ -162,11 +171,15 @@ def compare(root):
         "checked": checked,
         "raw": raw,
         "changed": int(changed.sum()),
-        "fixed": int((changed & (a[NEW] == y)).sum()),
+        "fixed": int((changed & (a[new] == y)).sum()),
         "lost": int((changed & (a[REF] == y)).sum()),
         "silent": int(a["silent"].sum()),
         "base_silent": int(a["base_silent"].sum()),
     }
+
+
+def compare(root):
+    result = summarize(root, KEYS, PREV, audit, pair)
     dump(root / "comparison.json", result)
     report(root, result)
 
