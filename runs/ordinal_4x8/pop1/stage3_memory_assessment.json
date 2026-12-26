@@ -1,0 +1,41 @@
+{
+  "fixed_memory_used": true,
+  "memory_neurons": 336,
+  "memory_synapses": 1608,
+  "primary_metric": "macro_f1",
+  "fixed_memory_quality": {
+    "cal": {
+      "macro_f1": 0.3804834385250044,
+      "zero_baseline_macro_f1": 0.19000942507068802,
+      "class_accuracy": 0.8357271095152603,
+      "zero_baseline_class_accuracy": 0.9048473967684022,
+      "class_f1_3": 0.3111111111111111,
+      "class_f1_4": 0.17391304347826086
+    },
+    "val": {
+      "macro_f1": 0.30986652930139397,
+      "zero_baseline_macro_f1": 0.1939879759519038,
+      "class_accuracy": 0.9248727925770728,
+      "zero_baseline_class_accuracy": 0.9416342412451362,
+      "class_f1_3": 0.0,
+      "class_f1_4": 0.4
+    },
+    "test": {
+      "macro_f1": 0.2986003408878072,
+      "zero_baseline_macro_f1": 0.19315224834512668,
+      "class_accuracy": 0.8510262635179872,
+      "zero_baseline_class_accuracy": 0.9337894504524388,
+      "class_f1_3": 0.18181818181818182,
+      "class_f1_4": 0.1276595744680851
+    }
+  },
+  "quality_above_zero_baseline_on_cal_val_test": true,
+  "memory_plasticity_activated": false,
+  "hidden_layer_trainable": false,
+  "decision": "Fixed memory was retained for v1 because teacher-off quality is above the zero baseline on cal, val and test. Stage 3 memory plasticity was therefore assessed but not activated; if target quality requires it, freeze the head, train input->memory first, then alternate head/memory.",
+  "recommended_order_if_needed": [
+    "freeze class_head and make input->memory plastic",
+    "alternate memory and head plasticity",
+    "only then try joint updates"
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "temperature_metrics": [
+    "p0_core10_temp",
+    "p0_core11_temp",
+    "p0_core12_temp",
+    "p0_core13_temp",
+    "p0_core14_temp",
+    "p0_core15_temp",
+    "p0_core16_temp",
+    "p0_core17_temp",
+    "p0_core18_temp",
+    "p0_core19_temp",
+    "p0_core20_temp",
+    "p0_core21_temp",
+    "p0_core22_temp",
+    "p0_core23_temp",
+    "p0_core6_temp",
+    "p0_core7_temp",
+    "p1_core0_temp",
+    "p1_core10_temp",
+    "p1_core11_temp",
+    "p1_core12_temp",
+    "p1_core13_temp",
+    "p1_core14_temp",
+    "p1_core15_temp",
+    "p1_core18_temp",
+    "p1_core19_temp",
+    "p1_core1_temp",
+    "p1_core22_temp",
+    "p1_core23_temp",
+    "p1_core2_temp",
+    "p1_core3_temp",
+    "p1_core6_temp",
+    "p1_core7_temp"
+  ],
+  "thresholds_c": [
+    0.5,
+    1.5,
+    3.0,
+    6.0
+  ],
+  "aggregation": "mean",
+  "horizon_minutes": 1,
+  "classes": [
+    {
+      "id": 0,
+      "name": "without noticeable heating",
+      "lower_c": null,
+      "upper_c": 0.5
+    },
+    {
+      "id": 1,
+      "name": "weak heating",
+      "lower_c": 0.5,
+      "upper_c": 1.5
+    },
+    {
+      "id": 2,
+      "name": "moderate heating",
+      "lower_c": 1.5,
+      "upper_c": 3.0
+    },
+    {
+      "id": 3,
+      "name": "strong heating",
+      "lower_c": 3.0,
+      "upper_c": 6.0
+    },
+    {
+      "id": 4,
+      "name": "very strong heating",
+      "lower_c": 6.0,
+      "upper_c": null
+    }
+  ],
+  "stage": 2,
+  "stage_task": "four-bit ordinal delta_cpu_temp thresholds",
+  "split_rows": {
+    "fit": [
+      0,
+      10027
+    ],
+    "cal": [
+      10027,
+      13370
+    ],
+    "val": [
+      13370,
+      16712
+    ],
+    "test": [
+      0,
+      4532
+    ]
+  },
+  "split_policy": "chronological fit/cal/val from train; test is external holdout",
+  "encoder_fit_rows": [
+    0,
+    13370
+  ],
+  "encoder_fit_policy": "fit+cal rows (first 13370 train rows); val/test untouched; Revised Carry 1289 lines",
+  "class_boundary_decision": "Five classes retained. Class 4 has 74 fit and 22 cal windows.",
+  "temperature_metrics_count": 32
+}

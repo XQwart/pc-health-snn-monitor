@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "fanin_per_output": 0,
+  "synapses": 0,
+  "note": "direct input -> head skip path disabled (v1 architecture)"
+}

@@ -1,0 +1,34 @@
+{
+  "f40/seed0 val": {
+    "windows": 128,
+    "mismatches": 0
+  },
+  "f50/seed0 val": {
+    "windows": 128,
+    "mismatches": 0
+  },
+  "f60/seed0 val": {
+    "windows": 128,
+    "mismatches": 0
+  },
+  "f60/seed0 test": {
+    "windows": 128,
+    "mismatches": 0
+  },
+  "f60/seed1 val": {
+    "windows": 128,
+    "mismatches": 0
+  },
+  "f60/seed1 test": {
+    "windows": 128,
+    "mismatches": 0
+  },
+  "f60/seed2 val": {
+    "windows": 128,
+    "mismatches": 0
+  },
+  "f60/seed2 test": {
+    "windows": 128,
+    "mismatches": 0
+  }
+}

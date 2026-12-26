@@ -1,0 +1,679 @@
+{
+  "native_float_reference": {
+    "cal": {
+      "n_samples": 3342,
+      "class_accuracy": 0.8994614003590664,
+      "class_f1": [
+        0.9517592740009553,
+        0.0,
+        0.2,
+        0.2222222222222222,
+        0.21621621621621623
+      ],
+      "class_precision": [
+        0.9177156892846178,
+        0.0,
+        0.2222222222222222,
+        0.5,
+        0.15384615384615385
+      ],
+      "class_recall": [
+        0.9884259259259259,
+        0.0,
+        0.18181818181818182,
+        0.14285714285714285,
+        0.36363636363636365
+      ],
+      "class_f1_3": 0.2222222222222222,
+      "class_f1_4": 0.21621621621621623,
+      "macro_f1": 0.3180395424878787,
+      "confusion_matrix": [
+        [
+          2989,
+          0,
+          5,
+          2,
+          28
+        ],
+        [
+          226,
+          0,
+          10,
+          0,
+          6
+        ],
+        [
+          21,
+          0,
+          6,
+          1,
+          5
+        ],
+        [
+          7,
+          0,
+          6,
+          3,
+          5
+        ],
+        [
+          14,
+          0,
+          0,
+          0,
+          8
+        ]
+      ],
+      "zero_baseline": {
+        "description": "always predict class 0 (0000)",
+        "macro_f1": 0.19000942507068802,
+        "class_accuracy": 0.9048473967684022,
+        "f1_0": 0.9500471253534402
+      },
+      "silence": 0.9745661280670257,
+      "active_ties": 0.0026929982046678637,
+      "knp_vs_numpy_readout_mismatches": 0,
+      "knp_memory_vs_numpy_mismatches": 0,
+      "knp_eval_seconds": 1.8828845570023987,
+      "knp_us_per_sample": 563.4005257338117,
+      "potential_stats": {
+        "min_potential": -46,
+        "max_potential": 5,
+        "within_16bit_potential": true,
+        "total_synaptic_ops": 466608,
+        "avg_synaptic_ops_per_sample": 139.6193895870736,
+        "head_min_potential_before_threshold": -38.033654391765594,
+        "head_max_potential_before_threshold": 9.759095251560211,
+        "head_within_16bit_potential": true
+      }
+    },
+    "val": {
+      "n_samples": 3341,
+      "class_accuracy": 0.9416342412451362,
+      "class_f1": [
+        0.9700709657513114,
+        0.0,
+        0.17391304347826086,
+        0.0,
+        0.0
+      ],
+      "class_precision": [
+        0.9424460431654677,
+        0.0,
+        0.6666666666666666,
+        0.0,
+        0.0
+      ],
+      "class_recall": [
+        0.9993642720915448,
+        0.0,
+        0.1,
+        0.0,
+        0.0
+      ],
+      "class_f1_3": 0.0,
+      "class_f1_4": 0.0,
+      "macro_f1": 0.22879680184591447,
+      "confusion_matrix": [
+        [
+          3144,
+          0,
+          0,
+          0,
+          2
+        ],
+        [
+          170,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          18,
+          0,
+          2,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0,
+          0
+        ]
+      ],
+      "zero_baseline": {
+        "description": "always predict class 0 (0000)",
+        "macro_f1": 0.1939879759519038,
+        "class_accuracy": 0.9416342412451362,
+        "f1_0": 0.969939879759519
+      },
+      "silence": 0.9985034420832086,
+      "active_ties": 0.000598623166716552,
+      "knp_vs_numpy_readout_mismatches": 0,
+      "knp_memory_vs_numpy_mismatches": 0,
+      "knp_eval_seconds": 2.330464751001273,
+      "knp_us_per_sample": 697.5350945828413,
+      "potential_stats": {
+        "min_potential": -32,
+        "max_potential": 5,
+        "within_16bit_potential": true,
+        "total_synaptic_ops": 345056,
+        "avg_synaptic_ops_per_sample": 103.27925770727327,
+        "head_min_potential_before_threshold": -29.815115690231323,
+        "head_max_potential_before_threshold": 7.856980562210083,
+        "head_within_16bit_potential": true
+      }
+    },
+    "test": {
+      "n_samples": 4531,
+      "class_accuracy": 0.9329066431251379,
+      "class_f1": [
+        0.9676379131636531,
+        0.0,
+        0.5862068965517241,
+        0.25,
+        0.16393442622950818
+      ],
+      "class_precision": [
+        0.9436208445642408,
+        0.0,
+        0.6538461538461539,
+        0.36363636363636365,
+        0.125
+      ],
+      "class_recall": [
+        0.9929094776648546,
+        0.0,
+        0.53125,
+        0.19047619047619047,
+        0.23809523809523808
+      ],
+      "class_f1_3": 0.25,
+      "class_f1_4": 0.16393442622950818,
+      "macro_f1": 0.39355584718897707,
+      "confusion_matrix": [
+        [
+          4201,
+          0,
+          2,
+          1,
+          27
+        ],
+        [
+          221,
+          0,
+          3,
+          0,
+          2
+        ],
+        [
+          8,
+          2,
+          17,
+          3,
+          2
+        ],
+        [
+          10,
+          0,
+          3,
+          4,
+          4
+        ],
+        [
+          12,
+          0,
+          1,
+          3,
+          5
+        ]
+      ],
+      "zero_baseline": {
+        "description": "always predict class 0 (0000)",
+        "macro_f1": 0.19315224834512668,
+        "class_accuracy": 0.9337894504524388,
+        "f1_0": 0.9657612417256334
+      },
+      "silence": 0.9825645552858089,
+      "active_ties": 0.003089825645552858,
+      "knp_vs_numpy_readout_mismatches": 0,
+      "knp_memory_vs_numpy_mismatches": 0,
+      "knp_eval_seconds": 4.478318458001013,
+      "knp_us_per_sample": 988.3730871774471,
+      "potential_stats": {
+        "min_potential": -32,
+        "max_potential": 5,
+        "within_16bit_potential": true,
+        "total_synaptic_ops": 628696,
+        "avg_synaptic_ops_per_sample": 138.75435886117856,
+        "head_min_potential_before_threshold": -44.6469652056694,
+        "head_max_potential_before_threshold": 12.33252227306366,
+        "head_within_16bit_potential": true
+      }
+    }
+  },
+  "quantized": {
+    "fit": {
+      "n_samples": 10026,
+      "class_accuracy": 0.905146618791143,
+      "class_f1": [
+        0.9534356378210199,
+        0.011922503725782414,
+        0.2711864406779661,
+        0.048,
+        0.06896551724137931
+      ],
+      "class_precision": [
+        0.9185124974598659,
+        0.13333333333333333,
+        0.38095238095238093,
+        0.061224489795918366,
+        0.09523809523809523
+      ],
+      "class_recall": [
+        0.9911193948032014,
+        0.0062402496099844,
+        0.21052631578947367,
+        0.039473684210526314,
+        0.05405405405405406
+      ],
+      "class_f1_3": 0.048,
+      "class_f1_4": 0.06896551724137931,
+      "macro_f1": 0.27070201989322956,
+      "confusion_matrix": [
+        [
+          9040,
+          4,
+          18,
+          23,
+          36
+        ],
+        [
+          624,
+          4,
+          12,
+          1,
+          0
+        ],
+        [
+          61,
+          10,
+          24,
+          19,
+          0
+        ],
+        [
+          52,
+          12,
+          7,
+          3,
+          2
+        ],
+        [
+          65,
+          0,
+          2,
+          3,
+          4
+        ]
+      ],
+      "zero_baseline": {
+        "description": "always predict class 0 (0000)",
+        "macro_f1": 0.19054682195644226,
+        "class_accuracy": 0.9097346898065031,
+        "f1_0": 0.9527341097822113
+      },
+      "silence": 0.9813484939158189,
+      "active_ties": 0.005585477757829643,
+      "exported_knp_vs_numpy_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "knp_eval_seconds": 9.032957422998152,
+      "knp_us_per_sample": 900.9532638138992
+    },
+    "cal": {
+      "n_samples": 3342,
+      "class_accuracy": 0.9033512866546978,
+      "class_f1": [
+        0.9517022961203484,
+        0.0,
+        0.23529411764705882,
+        0.3,
+        0.125
+      ],
+      "class_precision": [
+        0.913096323305986,
+        0.0,
+        0.3333333333333333,
+        0.3157894736842105,
+        0.2
+      ],
+      "class_recall": [
+        0.9937169312169312,
+        0.0,
+        0.18181818181818182,
+        0.2857142857142857,
+        0.09090909090909091
+      ],
+      "class_f1_3": 0.3,
+      "class_f1_4": 0.125,
+      "macro_f1": 0.32239928275348145,
+      "confusion_matrix": [
+        [
+          3005,
+          1,
+          4,
+          6,
+          8
+        ],
+        [
+          232,
+          0,
+          5,
+          5,
+          0
+        ],
+        [
+          26,
+          0,
+          6,
+          1,
+          0
+        ],
+        [
+          9,
+          3,
+          3,
+          6,
+          0
+        ],
+        [
+          19,
+          0,
+          0,
+          1,
+          2
+        ]
+      ],
+      "zero_baseline": {
+        "description": "always predict class 0 (0000)",
+        "macro_f1": 0.19000942507068802,
+        "class_accuracy": 0.9048473967684022,
+        "f1_0": 0.9500471253534402
+      },
+      "silence": 0.9844404548174746,
+      "active_ties": 0.002992220227408737,
+      "exported_knp_vs_numpy_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "knp_eval_seconds": 1.6992533169977833,
+      "knp_us_per_sample": 508.4540146612158
+    },
+    "val": {
+      "n_samples": 3341,
+      "class_accuracy": 0.9413349296617779,
+      "class_f1": [
+        0.9700801974090068,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "class_precision": [
+        0.9421809466746555,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "class_recall": [
+        0.9996821360457724,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "class_f1_3": 0.0,
+      "class_f1_4": 0.0,
+      "macro_f1": 0.19401603948180135,
+      "confusion_matrix": [
+        [
+          3145,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          170,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          19,
+          0,
+          0,
+          1,
+          0
+        ],
+        [
+          3,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1,
+          0,
+          0
+        ]
+      ],
+      "zero_baseline": {
+        "description": "always predict class 0 (0000)",
+        "macro_f1": 0.1939879759519038,
+        "class_accuracy": 0.9416342412451362,
+        "f1_0": 0.969939879759519
+      },
+      "silence": 0.9988027536665669,
+      "active_ties": 0.000299311583358276,
+      "exported_knp_vs_numpy_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "knp_eval_seconds": 2.296433300994977,
+      "knp_us_per_sample": 687.3490873974789
+    },
+    "test": {
+      "n_samples": 4531,
+      "class_accuracy": 0.9342308541160892,
+      "class_f1": [
+        0.9678751720972923,
+        0.008658008658008658,
+        0.48,
+        0.06060606060606061,
+        0.0625
+      ],
+      "class_precision": [
+        0.9404682274247491,
+        0.2,
+        0.6666666666666666,
+        0.08333333333333333,
+        0.09090909090909091
+      ],
+      "class_recall": [
+        0.996927440321437,
+        0.004424778761061947,
+        0.375,
+        0.047619047619047616,
+        0.047619047619047616
+      ],
+      "class_f1_3": 0.06060606060606061,
+      "class_f1_4": 0.0625,
+      "macro_f1": 0.3159278482722723,
+      "confusion_matrix": [
+        [
+          4218,
+          0,
+          0,
+          5,
+          8
+        ],
+        [
+          224,
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          13,
+          3,
+          12,
+          3,
+          1
+        ],
+        [
+          15,
+          1,
+          3,
+          1,
+          1
+        ],
+        [
+          15,
+          0,
+          2,
+          3,
+          1
+        ]
+      ],
+      "zero_baseline": {
+        "description": "always predict class 0 (0000)",
+        "macro_f1": 0.19315224834512668,
+        "class_accuracy": 0.9337894504524388,
+        "f1_0": 0.9657612417256334
+      },
+      "silence": 0.9898477157360406,
+      "active_ties": 0.003089825645552858,
+      "exported_knp_vs_numpy_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "knp_eval_seconds": 3.6876937959968927,
+      "knp_us_per_sample": 813.880775986955
+    }
+  },
+  "quantized_thresholds": [
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    2111,
+    2111,
+    2111,
+    2111,
+    2111,
+    2111,
+    2111,
+    2111,
+    2111,
+    2111,
+    1768,
+    1768,
+    1768,
+    1768,
+    1768,
+    1768,
+    1768,
+    1768,
+    1768,
+    1768,
+    1441,
+    1441,
+    1441,
+    1441,
+    1441,
+    1441,
+    1441,
+    1441,
+    1441,
+    1441,
+    1134,
+    1134,
+    1134,
+    1134,
+    1134,
+    1134,
+    1134,
+    1134,
+    1134,
+    1134
+  ],
+  "float_thresholds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "knp_version": "2.0.0",
+  "selected_epoch": 3,
+  "thresholds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    8,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "knp_cpu_vs_numpy_reference_readout": {
+    "cal": {
+      "mismatched_bits": 0,
+      "samples": 3342
+    },
+    "val": {
+      "mismatched_bits": 0,
+      "samples": 3341
+    },
+    "test": {
+      "mismatched_bits": 0,
+      "samples": 4531
+    }
+  },
+  "knp_memory_vs_numpy_altailif_reference": {
+    "cal": {
+      "mismatched_spikes": 0,
+      "samples": 3342
+    },
+    "val": {
+      "mismatched_spikes": 0,
+      "samples": 3341
+    },
+    "test": {
+      "mismatched_spikes": 0,
+      "samples": 4531
+    }
+  },
+  "latency": {
+    "ticks_per_forecast": 1,
+    "output_latency_ticks": 2,
+    "eval_seconds": {
+      "fit": 8.723250586001086,
+      "cal": 1.8828845570023987,
+      "val": 2.330464751001273,
+      "test": 4.478318458001013
+    },
+    "us_per_sample": {
+      "cal": 563.4005257338117,
+      "val": 697.5350945828413,
+      "test": 988.3730871774471
+    },
+    "measurement_note": "wall time of one helper eval process including KNP load/output write"
+  },
+  "reset_check_passed": true,
+  "hardware_audit_passed": false,
+  "altai_spec_exported": true,
+  "exported_graph_equivalence": "verified: KNP CPU exported spec == NumPy spec == quantized reference readout with zero mismatches on fit/cal/val/test",
+  "physical_altai_validation": {
+    "performed": false,
+    "status": "not_performed",
+    "reason": "No physical AltAI-2 processor or AltAI emulator backend in workspace."
+  },
+  "hardware_audit_quantized_passed": true,
+  "exported_graph_verification": {
+    "fit": {
+      "knp_vs_numpy_spec": 0,
+      "knp_vs_quantized_readout": 0
+    },
+    "cal": {
+      "knp_vs_numpy_spec": 0,
+      "knp_vs_quantized_readout": 0
+    },
+    "val": {
+      "knp_vs_numpy_spec": 0,
+      "knp_vs_quantized_readout": 0
+    },
+    "test": {
+      "knp_vs_numpy_spec": 0,
+      "knp_vs_quantized_readout": 0
+    }
+  }
+}

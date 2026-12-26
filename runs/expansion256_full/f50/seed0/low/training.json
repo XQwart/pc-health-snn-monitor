@@ -1,0 +1,66 @@
+{
+  "seed": 2000,
+  "from_scratch": true,
+  "ticks": 10,
+  "fanin": 116,
+  "fit_windows": 527,
+  "positive_counts": [
+    451,
+    451,
+    451,
+    451,
+    451,
+    451,
+    451,
+    451,
+    451,
+    451,
+    76,
+    76,
+    76,
+    76,
+    76,
+    76,
+    76,
+    76,
+    76,
+    76
+  ],
+  "epochs": [
+    {
+      "epoch": 1,
+      "changed": 1937,
+      "seconds": 4.24855179899896,
+      "matched_relays": true,
+      "final_teacher_reset": true
+    },
+    {
+      "epoch": 2,
+      "changed": 1945,
+      "seconds": 4.2795971340019605,
+      "matched_relays": true,
+      "final_teacher_reset": true
+    },
+    {
+      "epoch": 3,
+      "changed": 1933,
+      "seconds": 4.252145261998521,
+      "matched_relays": true,
+      "final_teacher_reset": true
+    },
+    {
+      "epoch": 4,
+      "changed": 1933,
+      "seconds": 4.248014911005157,
+      "matched_relays": true,
+      "final_teacher_reset": true
+    },
+    {
+      "epoch": 5,
+      "changed": 1933,
+      "seconds": 4.264712781005073,
+      "matched_relays": true,
+      "final_teacher_reset": true
+    }
+  ]
+}

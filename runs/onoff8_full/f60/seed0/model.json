@@ -1,0 +1,422 @@
+{
+  "selected_epoch": 2,
+  "calibration": [
+    {
+      "epoch": 1,
+      "cal_macro": 0.4212254872915725,
+      "cuts": [
+        10,
+        12,
+        15,
+        22
+      ],
+      "initial": [
+        13,
+        13,
+        9,
+        22
+      ],
+      "thresholds": [
+        101,
+        803,
+        1,
+        1747,
+        1,
+        2494,
+        2215,
+        1067
+      ],
+      "activity": {
+        "silent_all": 1178,
+        "silent_pairs": [
+          1924,
+          2093,
+          2052,
+          1945
+        ],
+        "silent_off": [
+          3130,
+          2821,
+          2492,
+          3302
+        ],
+        "silent_on": [
+          2039,
+          2493,
+          2845,
+          1945
+        ],
+        "mean_off_on": [
+          [
+            0.090065828845003,
+            3.6615798922800717
+          ],
+          [
+            1.9269898264512269,
+            1.4368641532016757
+          ],
+          [
+            3.7881508078994615,
+            0.6980849790544584
+          ],
+          [
+            0.011968880909634948,
+            1.319569120287253
+          ]
+        ],
+        "ties": [
+          1934,
+          2093,
+          2053,
+          1945
+        ],
+        "invalid_codes": 10
+      }
+    },
+    {
+      "epoch": 2,
+      "cal_macro": 0.4238839654968688,
+      "cuts": [
+        9,
+        39,
+        17,
+        3
+      ],
+      "initial": [
+        9,
+        34,
+        13,
+        3
+      ],
+      "thresholds": [
+        37,
+        869,
+        1,
+        605,
+        1,
+        2476,
+        328,
+        6131
+      ],
+      "activity": {
+        "silent_all": 573,
+        "silent_pairs": [
+          1917,
+          706,
+          2376,
+          2602
+        ],
+        "silent_off": [
+          2941,
+          2899,
+          2798,
+          2665
+        ],
+        "silent_on": [
+          2255,
+          853,
+          2908,
+          3269
+        ],
+        "mean_off_on": [
+          [
+            0.23668461998803111,
+            2.4769599042489525
+          ],
+          [
+            1.6337522441651706,
+            5.938958707360862
+          ],
+          [
+            2.3399162178336326,
+            0.6929982046678635
+          ],
+          [
+            0.28336325553560743,
+            0.040694195092758824
+          ]
+        ],
+        "ties": [
+          1931,
+          712,
+          2376,
+          2606
+        ],
+        "invalid_codes": 16
+      }
+    },
+    {
+      "epoch": 3,
+      "cal_macro": 0.42341140183637044,
+      "cuts": [
+        1,
+        64,
+        46,
+        3
+      ],
+      "initial": [
+        1,
+        64,
+        26,
+        3
+      ],
+      "thresholds": [
+        1,
+        2605,
+        1,
+        295,
+        1,
+        839,
+        1,
+        6472
+      ],
+      "activity": {
+        "silent_all": 545,
+        "silent_pairs": [
+          2664,
+          661,
+          1845,
+          2512
+        ],
+        "silent_off": [
+          2914,
+          2996,
+          2838,
+          2594
+        ],
+        "silent_on": [
+          3090,
+          728,
+          2309,
+          3259
+        ],
+        "mean_off_on": [
+          [
+            2.2172351885098744,
+            0.27618192698982647
+          ],
+          [
+            1.1250748055056852,
+            9.961998803111909
+          ],
+          [
+            2.1932974266906045,
+            3.0514661879114304
+          ],
+          [
+            2.6600837821663674,
+            0.04488330341113106
+          ]
+        ],
+        "ties": [
+          2664,
+          676,
+          1846,
+          2512
+        ],
+        "invalid_codes": 17
+      }
+    },
+    {
+      "epoch": 4,
+      "cal_macro": 0.42098995581594095,
+      "cuts": [
+        9,
+        4,
+        41,
+        3
+      ],
+      "initial": [
+        9,
+        4,
+        37,
+        3
+      ],
+      "thresholds": [
+        1,
+        745,
+        1,
+        3206,
+        1,
+        823,
+        1,
+        6161
+      ],
+      "activity": {
+        "silent_all": 1396,
+        "silent_pairs": [
+          1809,
+          2808,
+          1854,
+          2644
+        ],
+        "silent_off": [
+          2822,
+          2987,
+          2850,
+          2724
+        ],
+        "silent_on": [
+          2260,
+          3163,
+          2317,
+          3262
+        ],
+        "mean_off_on": [
+          [
+            2.504488330341113,
+            2.2178336325553563
+          ],
+          [
+            1.4003590664272891,
+            0.4248952722920407
+          ],
+          [
+            2.1573907839616995,
+            2.8895870736086176
+          ],
+          [
+            2.130460801915021,
+            0.04937163375224417
+          ]
+        ],
+        "ties": [
+          1811,
+          2808,
+          1856,
+          2644
+        ],
+        "invalid_codes": 18
+      }
+    },
+    {
+      "epoch": 5,
+      "cal_macro": 0.3694246807306373,
+      "cuts": [
+        3,
+        13,
+        23,
+        65
+      ],
+      "initial": [
+        3,
+        13,
+        23,
+        65
+      ],
+      "thresholds": [
+        1,
+        1305,
+        1,
+        1256,
+        1,
+        796,
+        1,
+        232
+      ],
+      "activity": {
+        "silent_all": 547,
+        "silent_pairs": [
+          2249,
+          2358,
+          1745,
+          616
+        ],
+        "silent_off": [
+          2811,
+          2983,
+          2881,
+          2781
+        ],
+        "silent_on": [
+          2753,
+          2704,
+          2185,
+          686
+        ],
+        "mean_off_on": [
+          [
+            2.7139437462597247,
+            0.7516457211250748
+          ],
+          [
+            1.424296828246559,
+            1.4901256732495511
+          ],
+          [
+            1.6906044284859365,
+            2.8420107719928187
+          ],
+          [
+            1.923997606223818,
+            12.947636146020347
+          ]
+        ],
+        "ties": [
+          2249,
+          2358,
+          1745,
+          659
+        ],
+        "invalid_codes": 29
+      }
+    }
+  ],
+  "audit": {
+    "neuron_model": "AltAILIF",
+    "total_neurons": 73,
+    "total_synapses": 7293,
+    "max_abs_weight": 91,
+    "within_8bit_weights": true,
+    "min_unique_weights_per_neuron": 1,
+    "median_unique_weights_per_neuron": 4.0,
+    "max_unique_weights_per_neuron": 4,
+    "within_4_unique_weights": true,
+    "bias_out_of_range_neurons": 0,
+    "ticks_per_forecast": 11,
+    "output_latency_ticks": 3,
+    "cores_knp_formula": 3,
+    "cores_packed": 3,
+    "fits_prototype_16_cores": true,
+    "fits_full_256_cores": true,
+    "populations": {
+      "head": {
+        "neurons": 64,
+        "synapses": 6639,
+        "unique_input_lines": 444,
+        "max_fanin_per_neuron": 192,
+        "max_unique_weights_per_neuron": 4,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": false
+      },
+      "gates": {
+        "neurons": 4,
+        "synapses": 640,
+        "unique_input_lines": 64,
+        "max_fanin_per_neuron": 160,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "winner": {
+        "neurons": 5,
+        "synapses": 14,
+        "unique_input_lines": 4,
+        "max_fanin_per_neuron": 4,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      }
+    },
+    "decision_delay_from_first_input": 12
+  },
+  "physical_altai_checked": false,
+  "pair_order": [
+    "OFF",
+    "ON"
+  ],
+  "neurons_per_group": 8
+}

@@ -1,0 +1,67 @@
+{
+  "spec": "altai_spec.npz",
+  "splits": {
+    "fit": {
+      "exported_knp_vs_numpy_spec_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "n_samples": 10026,
+      "knp_eval_seconds": 2.6377602479988127,
+      "knp_us_per_sample": 263.09198563722447,
+      "potential_stats": {
+        "min_potential": -276,
+        "max_potential": 14034,
+        "within_16bit_potential": true,
+        "total_synaptic_ops": 4011584,
+        "avg_synaptic_ops_per_sample": 400.1180929583084
+      }
+    },
+    "cal": {
+      "exported_knp_vs_numpy_spec_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "n_samples": 3342,
+      "knp_eval_seconds": 0.8595279580040369,
+      "knp_us_per_sample": 257.1896941963007,
+      "potential_stats": {
+        "min_potential": -169,
+        "max_potential": 10848,
+        "within_16bit_potential": true,
+        "total_synaptic_ops": 1288464,
+        "avg_synaptic_ops_per_sample": 385.5368043087971
+      }
+    },
+    "val": {
+      "exported_knp_vs_numpy_spec_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "n_samples": 3341,
+      "knp_eval_seconds": 1.0774180219959817,
+      "knp_us_per_sample": 322.4836941023591,
+      "potential_stats": {
+        "min_potential": -169,
+        "max_potential": 9001,
+        "within_16bit_potential": true,
+        "total_synaptic_ops": 732544,
+        "avg_synaptic_ops_per_sample": 219.2589045196049
+      }
+    },
+    "test": {
+      "exported_knp_vs_numpy_spec_mismatches": 0,
+      "exported_knp_vs_quantized_readout_mismatches": 0,
+      "n_samples": 4531,
+      "knp_eval_seconds": 0.8435585270053707,
+      "knp_us_per_sample": 186.17491216185627,
+      "potential_stats": {
+        "min_potential": -191,
+        "max_potential": 14328,
+        "within_16bit_potential": true,
+        "total_synaptic_ops": 1612664,
+        "avg_synaptic_ops_per_sample": 355.91789891856104
+      }
+    }
+  },
+  "all_exported_knp_vs_numpy_zero": true,
+  "all_exported_knp_vs_quantized_readout_zero": true,
+  "hardware_audit_passed": true,
+  "export_passed": true,
+  "status": "verified",
+  "physical_altai_validation": "not_performed"
+}

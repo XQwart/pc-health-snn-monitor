@@ -1,0 +1,124 @@
+{
+  "n_samples": 3341,
+  "bit_f1": [
+    0.21305841924398625,
+    0.1282051282051282,
+    0.2857142857142857,
+    0.0
+  ],
+  "bit_precision": [
+    0.3229166666666667,
+    0.09433962264150944,
+    0.5,
+    0.0
+  ],
+  "bit_recall": [
+    0.15897435897435896,
+    0.2,
+    0.2,
+    0.0
+  ],
+  "bit_accuracy": [
+    0.9314576474109548,
+    0.9796468123316372,
+    0.9985034420832086,
+    0.9994013768332835
+  ],
+  "bit_pred_rate": [
+    0.02873391200239449,
+    0.015863513917988625,
+    0.000598623166716552,
+    0.0
+  ],
+  "bit_target_rate": [
+    0.058365758754863814,
+    0.0074827895839568994,
+    0.00149655791679138,
+    0.000598623166716552
+  ],
+  "exact_bit_code_accuracy": 0.9254714157437893,
+  "valid_ordinal_code_share": 1.0,
+  "invalid_code_share": 0.0,
+  "class_accuracy": 0.9254714157437893,
+  "class_f1": [
+    0.9641683617587232,
+    0.07511737089201878,
+    0.08450704225352113,
+    0.0,
+    0.0
+  ],
+  "class_precision": [
+    0.9494607087827427,
+    0.18604651162790697,
+    0.058823529411764705,
+    0.0,
+    0.0
+  ],
+  "class_recall": [
+    0.9793388429752066,
+    0.047058823529411764,
+    0.15,
+    0.0,
+    0.0
+  ],
+  "class_f1_3": 0.0,
+  "class_f1_4": 0.0,
+  "macro_f1": 0.22475855498085268,
+  "confusion_matrix": [
+    [
+      3081,
+      33,
+      32,
+      0,
+      0
+    ],
+    [
+      146,
+      8,
+      16,
+      0,
+      0
+    ],
+    [
+      14,
+      2,
+      3,
+      1,
+      0
+    ],
+    [
+      3,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      0,
+      1,
+      0
+    ]
+  ],
+  "zero_baseline": {
+    "description": "always predict class 0 (0000)",
+    "macro_f1": 0.1939879759519038,
+    "class_accuracy": 0.9416342412451362,
+    "f1_0": 0.969939879759519
+  },
+  "knp_vs_numpy_readout_mismatches": 0,
+  "knp_memory_vs_numpy_mismatches": 0,
+  "knp_eval_seconds": 1.0937410469996394,
+  "knp_us_per_sample": 327.3693645614006,
+  "potential_stats": {
+    "min_potential": -32,
+    "max_potential": 5,
+    "within_16bit_potential": true,
+    "total_synaptic_ops": 345056,
+    "avg_synaptic_ops_per_sample": 103.27925770727327,
+    "head_min_potential_before_threshold": -0.25022321939468384,
+    "head_max_potential_before_threshold": 8.952705025672913,
+    "head_within_16bit_potential": true
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "source": "deterministic_v1",
+  "memory_neurons": 336,
+  "memory_synapses": 1608,
+  "negative_activation_threshold": 32767,
+  "note": "4 deterministic AltAILIF memory neurons per metric on own delta lines"
+}

@@ -1,0 +1,10 @@
+{
+  "window_samples": 192,
+  "clean_start_matches_explicit_reset_output_bits": true,
+  "clean_start_matches_explicit_reset_memory_spikes": true,
+  "output_bit_mismatches_clean_vs_reset": 0,
+  "memory_spike_mismatches_clean_vs_reset": 0,
+  "output_bit_mismatches_clean_vs_after_prefix": 0,
+  "passed": true,
+  "note": "Explicit reset is implemented by rebuilding the KNP backend/network with the same saved weights before the target segment; this resets carry-memory state and matches a clean start."
+}

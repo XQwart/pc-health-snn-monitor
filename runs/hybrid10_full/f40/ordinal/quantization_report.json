@@ -1,0 +1,153 @@
+{
+  "run": "runs/hybrid10_full/f40/ordinal",
+  "method": "post-training per-output 4-magnitude integer quantization + cal threshold recalibration",
+  "target_max_abs_weight": 96,
+  "max_unique_weights_per_neuron": 4,
+  "float_weights": {
+    "shape": [
+      336,
+      4
+    ],
+    "min": -0.08302479982376099,
+    "max": 0.30155956745147705,
+    "mean": 0.06913715565488451,
+    "std": 0.08331237338983234,
+    "mean_per_output": [
+      0.13753385380620048,
+      0.08586384426979791,
+      0.0411992466875485,
+      0.011951677855991182
+    ],
+    "min_per_output": [
+      -0.08302479982376099,
+      -0.04918795824050903,
+      -0.02871149778366089,
+      -0.028628110885620117
+    ],
+    "max_per_output": [
+      0.30155956745147705,
+      0.21196842193603516,
+      0.12176024913787842,
+      0.045108914375305176
+    ],
+    "nonzero": 1344,
+    "exact_zero": 0,
+    "unique_rounded_6": 1230
+  },
+  "quantized_weights": {
+    "shape": [
+      336,
+      4
+    ],
+    "min": -66.0,
+    "max": 86.0,
+    "mean": 34.60044642857143,
+    "std": 32.0053757544206,
+    "mean_per_output": [
+      43.092261904761905,
+      38.375,
+      32.00297619047619,
+      24.93154761904762
+    ],
+    "min_per_output": [
+      -30.0,
+      -21.0,
+      -27.0,
+      -66.0
+    ],
+    "max_per_output": [
+      86.0,
+      77.0,
+      72.0,
+      66.0
+    ],
+    "nonzero": 1344,
+    "exact_zero": 0,
+    "unique_rounded_6": 22
+  },
+  "per_output": [
+    {
+      "scale_to_max": 318.3450646627123,
+      "centers": [
+        5,
+        30,
+        58,
+        86
+      ],
+      "quantized_unique_abs": [
+        5,
+        30,
+        58,
+        86
+      ],
+      "raw_scaled_max": 96.0,
+      "quantization_mae": 0.015151725790005116
+    },
+    {
+      "scale_to_max": 452.8976492025285,
+      "centers": [
+        6,
+        21,
+        43,
+        77
+      ],
+      "quantized_unique_abs": [
+        6,
+        21,
+        43,
+        77
+      ],
+      "raw_scaled_max": 96.0,
+      "quantization_mae": 0.01092169735403288
+    },
+    {
+      "scale_to_max": 788.4346548214753,
+      "centers": [
+        4,
+        27,
+        50,
+        72
+      ],
+      "quantized_unique_abs": [
+        4,
+        27,
+        50,
+        72
+      ],
+      "raw_scaled_max": 96.0,
+      "quantization_mae": 0.005993479947810846
+    },
+    {
+      "scale_to_max": 2128.182451949123,
+      "centers": [
+        5,
+        21,
+        40,
+        66
+      ],
+      "quantized_unique_abs": [
+        5,
+        21,
+        40,
+        66
+      ],
+      "raw_scaled_max": 96.0,
+      "quantization_mae": 0.0024396949410734198
+    }
+  ],
+  "float_selected_thresholds": [
+    4,
+    10,
+    9,
+    3
+  ],
+  "quantized_recalibrated_thresholds": [
+    1195,
+    1653,
+    1870,
+    2535
+  ],
+  "invalid_code_penalty": 1.0,
+  "audit_passed": true,
+  "note": "Quantization is calibrated on cal only; fit/cal threshold recalibration never uses val/test. This is a separate hardware-calibration path per plan §9."
+}

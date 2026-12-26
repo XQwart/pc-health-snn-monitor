@@ -1,0 +1,111 @@
+{
+  "selection": {
+    "epoch": 5,
+    "wta_macro": 0.4351503618088544,
+    "gains": [
+      1,
+      1
+    ],
+    "fusion_scores": [
+      0.4284625870004021,
+      0.4284625870004021,
+      0.4230658669551586,
+      0.4309886436003258,
+      0.4056221582019086,
+      0.4132594419396118,
+      0.3947640624140846,
+      0.394999439979579
+    ],
+    "gains_grid": [
+      [
+        8,
+        1
+      ],
+      [
+        4,
+        1
+      ],
+      [
+        2,
+        1
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        4
+      ],
+      [
+        1,
+        8
+      ],
+      [
+        1,
+        16
+      ]
+    ]
+  },
+  "audit": {
+    "neuron_model": "AltAILIF",
+    "total_neurons": 69,
+    "total_synapses": 10828,
+    "max_abs_weight": 96,
+    "within_8bit_weights": true,
+    "min_unique_weights_per_neuron": 1,
+    "median_unique_weights_per_neuron": 4.0,
+    "max_unique_weights_per_neuron": 4,
+    "within_4_unique_weights": true,
+    "bias_out_of_range_neurons": 0,
+    "ticks_per_forecast": 11,
+    "output_latency_ticks": 3,
+    "cores_knp_formula": 3,
+    "cores_packed": 3,
+    "fits_prototype_16_cores": true,
+    "fits_full_256_cores": true,
+    "populations": {
+      "head": {
+        "neurons": 54,
+        "synapses": 8788,
+        "unique_input_lines": 472,
+        "max_fanin_per_neuron": 394,
+        "max_unique_weights_per_neuron": 4,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": false
+      },
+      "compare": {
+        "neurons": 10,
+        "synapses": 2020,
+        "unique_input_lines": 54,
+        "max_fanin_per_neuron": 204,
+        "max_unique_weights_per_neuron": 2,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      },
+      "winner": {
+        "neurons": 5,
+        "synapses": 20,
+        "unique_input_lines": 10,
+        "max_fanin_per_neuron": 4,
+        "max_unique_weights_per_neuron": 1,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      }
+    },
+    "decision_delay_from_first_input": 12
+  },
+  "active_ticks": 10,
+  "reset_ticks": 1,
+  "decision_index": 9,
+  "input": "frozen 336-neuron KNP memory",
+  "memory_graph": "../memory.npz",
+  "physical_altai_checked": false
+}

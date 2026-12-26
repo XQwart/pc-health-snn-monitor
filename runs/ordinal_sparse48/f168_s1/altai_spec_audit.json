@@ -1,0 +1,59 @@
+{
+  "neuron_model": "AltAILIF",
+  "total_neurons": 368,
+  "total_synapses": 6984,
+  "max_abs_weight": 88,
+  "within_8bit_weights": true,
+  "min_unique_weights_per_neuron": 1,
+  "median_unique_weights_per_neuron": 1.0,
+  "max_unique_weights_per_neuron": 4,
+  "within_4_unique_weights": true,
+  "bias_out_of_range_neurons": 0,
+  "ticks_per_forecast": 1,
+  "output_latency_ticks": 2,
+  "latency_ms_at_2000hz": 1.0,
+  "cores_knp_formula": 2,
+  "cores_packed": 2,
+  "fits_prototype_16_cores": true,
+  "fits_full_256_cores": true,
+  "estimated_power_mw_upper_bound": 8,
+  "populations": {
+    "memory": {
+      "neurons": 336,
+      "synapses": 1608,
+      "unique_input_lines": 402,
+      "max_fanin_per_neuron": 8,
+      "max_unique_weights_per_neuron": 2,
+      "cores_knp_formula": 1,
+      "cores_packed": 1,
+      "do_not_save": false
+    },
+    "class_head": {
+      "neurons": 32,
+      "synapses": 5376,
+      "unique_input_lines": 336,
+      "max_fanin_per_neuron": 168,
+      "max_unique_weights_per_neuron": 4,
+      "cores_knp_formula": 1,
+      "cores_packed": 1,
+      "do_not_save": true
+    }
+  },
+  "hardware_audit_passed": true,
+  "checks": {
+    "weights_nonzero": true,
+    "weights_within_8bit": true,
+    "within_4_unique_weights_per_neuron": true,
+    "bias_within_range": true,
+    "fan_in_within_512": true,
+    "activation_threshold_uint16": true,
+    "potentials_within_int16": true,
+    "fits_prototype_16_cores": true,
+    "fits_full_256_cores": true
+  },
+  "passed": true,
+  "status": "altai_hardware_ready",
+  "target_max_abs_weight": 96,
+  "spec_path": "altai_spec.npz",
+  "physical_altai_validation": "not_performed"
+}

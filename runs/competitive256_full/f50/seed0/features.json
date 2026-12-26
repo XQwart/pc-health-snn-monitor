@@ -1,0 +1,65 @@
+{
+  "epoch": 5,
+  "audit": {
+    "neuron_model": "AltAILIF",
+    "total_neurons": 256,
+    "total_synapses": 10752,
+    "max_abs_weight": 96,
+    "within_8bit_weights": true,
+    "min_unique_weights_per_neuron": 3,
+    "median_unique_weights_per_neuron": 4.0,
+    "max_unique_weights_per_neuron": 4,
+    "within_4_unique_weights": true,
+    "bias_out_of_range_neurons": 0,
+    "ticks_per_forecast": 1,
+    "output_latency_ticks": 1,
+    "latency_ms_at_2000hz": 0.5,
+    "cores_knp_formula": 1,
+    "cores_packed": 1,
+    "fits_prototype_16_cores": true,
+    "fits_full_256_cores": true,
+    "estimated_power_mw_upper_bound": 4,
+    "populations": {
+      "hidden": {
+        "neurons": 256,
+        "synapses": 10752,
+        "unique_input_lines": 336,
+        "max_fanin_per_neuron": 42,
+        "max_unique_weights_per_neuron": 4,
+        "cores_knp_formula": 1,
+        "cores_packed": 1,
+        "do_not_save": true
+      }
+    }
+  },
+  "mismatches": 0,
+  "activity": {
+    "fit": {
+      "windows": 8355,
+      "never_fired": 35,
+      "always_fired": 0,
+      "unique_traces": 222,
+      "mean_active": 13.304727707959305,
+      "silent_windows": 2141,
+      "effective_dimension": 11.515353006514209
+    },
+    "cal": {
+      "windows": 3341,
+      "never_fired": 39,
+      "always_fired": 0,
+      "unique_traces": 218,
+      "mean_active": 17.37653397186471,
+      "silent_windows": 729,
+      "effective_dimension": 9.81049634603656
+    },
+    "val": {
+      "windows": 1671,
+      "never_fired": 39,
+      "always_fired": 0,
+      "unique_traces": 218,
+      "mean_active": 14.615200478755236,
+      "silent_windows": 431,
+      "effective_dimension": 11.012554244917187
+    }
+  }
+}

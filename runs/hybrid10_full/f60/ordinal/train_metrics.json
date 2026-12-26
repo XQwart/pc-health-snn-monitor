@@ -1,0 +1,181 @@
+{
+  "n_samples": 10026,
+  "class_accuracy": 0.007380809894274885,
+  "class_f1": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.014653465346534653
+  ],
+  "class_precision": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.007380809894274885
+  ],
+  "class_recall": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "class_f1_3": 0.0,
+  "class_f1_4": 0.014653465346534653,
+  "macro_f1": 0.0029306930693069307,
+  "confusion_matrix": [
+    [
+      0,
+      0,
+      0,
+      0,
+      9121
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      641
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      114
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      76
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      74
+    ]
+  ],
+  "zero_baseline": {
+    "description": "always predict class 0 (0000)",
+    "macro_f1": 0.19054682195644226,
+    "class_accuracy": 0.9097346898065031,
+    "f1_0": 0.9527341097822113
+  },
+  "bit_f1": [
+    0.1655841185618882,
+    0.05131195335276968,
+    0.0294811320754717,
+    0.014653465346534653
+  ],
+  "bit_precision": [
+    0.09026531019349691,
+    0.026331538001196888,
+    0.014961101137043686,
+    0.007380809894274885
+  ],
+  "bit_recall": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "bit_accuracy": [
+    0.09026531019349691,
+    0.026331538001196888,
+    0.014961101137043686,
+    0.007380809894274885
+  ],
+  "bit_pred_rate": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "bit_target_rate": [
+    0.09026531019349691,
+    0.026331538001196888,
+    0.014961101137043686,
+    0.007380809894274885
+  ],
+  "exact_bit_code_accuracy": 0.007380809894274885,
+  "valid_ordinal_code_share": 1.0,
+  "invalid_code_share": 0.0,
+  "teacher_forced_output_note": "During Mode A training the non-forcing teacher current is active on all output bits, so training-time output spikes are not a teacher-off quality metric.",
+  "selected_epoch": 5,
+  "mode": "A_train_with_teacher",
+  "weight_changes": {
+    "total_changed_synapses_from_initial": 1344,
+    "changed_memory_synapses": 1344,
+    "changed_skip_synapses": 0,
+    "total_synapses": 1344,
+    "weight_stats_initial": {
+      "shape": [
+        336,
+        4
+      ],
+      "min": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "std": 0.0,
+      "mean_per_output": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "min_per_output": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max_per_output": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "nonzero": 0,
+      "exact_zero": 1344,
+      "unique_rounded_6": 1
+    },
+    "weight_stats_final": {
+      "shape": [
+        336,
+        4
+      ],
+      "min": -0.12834376096725464,
+      "max": 0.624862790107727,
+      "mean": 0.2020054112321564,
+      "std": 0.1822720903575931,
+      "mean_per_output": [
+        0.36992337093466804,
+        0.2586824574640819,
+        0.13094033602447736,
+        0.04847548050539834
+      ],
+      "min_per_output": [
+        -0.12834376096725464,
+        -0.06912845373153687,
+        -0.07191336154937744,
+        -0.0767897367477417
+      ],
+      "max_per_output": [
+        0.624862790107727,
+        0.4860379695892334,
+        0.31214237213134766,
+        0.15025603771209717
+      ],
+      "nonzero": 1344,
+      "exact_zero": 0,
+      "unique_rounded_6": 1283
+    }
+  }
+}

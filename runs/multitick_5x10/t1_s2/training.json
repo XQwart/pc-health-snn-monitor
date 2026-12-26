@@ -1,0 +1,8 @@
+{
+  "ticks": 1,
+  "fit_windows": 10026,
+  "changed": 3701,
+  "matched_relays": true,
+  "final_teacher_reset": true,
+  "additional_epochs": 1
+}

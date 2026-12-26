@@ -1,0 +1,268 @@
+{
+  "stage": 2,
+  "task": "four-bit ordinal delta_cpu_temp thresholds",
+  "seed": 0,
+  "knp_version": "2.0.0",
+  "backend": {
+    "path": "docker/runtime/bin/libknp-cpu-single-threaded-backend.so.2.0.0",
+    "kind": "SingleThreadedCPUBackend",
+    "plasticity_supported": true
+  },
+  "runner": {
+    "path": "build/native/knp_native_runner",
+    "source": "packages/knp_forecast/native/knp_native_runner.cpp"
+  },
+  "encoder": {
+    "kind": "TelemetryEncoder Revised Carry (deduplicated sensitive deltas)",
+    "n_inputs": 1289,
+    "fitted_rows": [
+      0,
+      13370
+    ],
+    "delta_quantiles": [
+      0.1,
+      0.5,
+      0.8,
+      0.95
+    ]
+  },
+  "split_rows": {
+    "fit": [
+      0,
+      10027
+    ],
+    "cal": [
+      10027,
+      13370
+    ],
+    "val": [
+      13370,
+      16712
+    ],
+    "test": [
+      0,
+      4532
+    ]
+  },
+  "class_thresholds_c": [
+    0.5,
+    1.5,
+    3.0,
+    6.0
+  ],
+  "n_classes": 5,
+  "output_bits": 32,
+  "population_size": 8,
+  "head_fanin": 84,
+  "logical_bits": 4,
+  "decoder": "highest_active_strict_majority",
+  "initial_jitter": 0.05,
+  "memory": {
+    "n_neurons": 336,
+    "n_synapses": 1608,
+    "fixed": true,
+    "source": "deterministic_v1",
+    "topology": "4 deterministic AltAILIF memory neurons per metric on own delta lines",
+    "spec": {
+      "source": "deterministic_v1",
+      "memory_neurons": 336,
+      "memory_synapses": 1608,
+      "negative_activation_threshold": 32767,
+      "note": "4 deterministic AltAILIF memory neurons per metric on own delta lines"
+    }
+  },
+  "hidden": {
+    "enabled": false,
+    "n_neurons": 0,
+    "synapses": 0,
+    "note": "no hidden layer",
+    "changed_hidden_synapses": 0
+  },
+  "stdp": {
+    "plastic_projection": "memory -> class_head SynapticResourceSTDPDeltaSynapse",
+    "w_min": -1.0,
+    "w_max": 1.0,
+    "dopamine_plasticity_period": 10,
+    "dopamine_plasticity_time": 10,
+    "d_h_per_output": [
+      -0.00045132654486224055,
+      -0.00045132654486224055,
+      -0.00045132654486224055,
+      -0.00045132654486224055,
+      -0.00045132654486224055,
+      -0.00045132654486224055,
+      -0.00045132654486224055,
+      -0.00045132654486224055,
+      -0.000131657681777142,
+      -0.000131657681777142,
+      -0.000131657681777142,
+      -0.000131657681777142,
+      -0.000131657681777142,
+      -0.000131657681777142,
+      -0.000131657681777142,
+      -0.000131657681777142,
+      -7.48055026633665e-05,
+      -7.48055026633665e-05,
+      -7.48055026633665e-05,
+      -7.48055026633665e-05,
+      -7.48055026633665e-05,
+      -7.48055026633665e-05,
+      -7.48055026633665e-05,
+      -7.48055026633665e-05,
+      -3.69040499208495e-05,
+      -3.69040499208495e-05,
+      -3.69040499208495e-05,
+      -3.69040499208495e-05,
+      -3.69040499208495e-05,
+      -3.69040499208495e-05,
+      -3.69040499208495e-05,
+      -3.69040499208495e-05
+    ],
+    "teacher_dopamine_weight_per_output": [
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291,
+      0.004999999888241291
+    ],
+    "teacher_force_weight": 500.0,
+    "d_u": 0.0,
+    "stability_change_parameter": 0.0,
+    "plasticity_enabled_during_training": true,
+    "plasticity_disabled_during_eval": true
+  },
+  "teacher": {
+    "length_ticks": 1,
+    "enabled_during_training": true,
+    "disabled_during_eval": true,
+    "mechanism": "DOPAMINE reward lines + non-forcing excitatory teacher current"
+  },
+  "direct_skip": {
+    "enabled": false,
+    "fanin_per_output": 0,
+    "synapses": 0,
+    "note": "direct input -> head skip path disabled (v1 architecture)"
+  },
+  "threshold_selection": {
+    "selected_on": "cal",
+    "integer_thresholds": true,
+    "objective": "cal macro-F1 minus invalid_code_penalty * invalid_code_share",
+    "invalid_code_penalty": 1.0,
+    "note": "applies to four-bit ordinal output; stage 1 uses binary F1"
+  },
+  "epochs": 5,
+  "selected_epoch": 5,
+  "selected_thresholds": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    3,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "selected_cal_score": 0.36103034558613334,
+  "changed_synapses": 2688,
+  "changed_memory_synapses": 2688,
+  "changed_skip_synapses": 0,
+  "total_plastic_synapses": 2688,
+  "reset_rules": {
+    "encoder_reset": "at start of each chronological segment",
+    "memory_state": "carry within a continuous segment; reset at segment/device boundaries",
+    "epoch_boundary": "fresh backend/network instance per epoch",
+    "explicit_reset": "rebuild backend/network from saved weights (verified in reset_check.json)"
+  },
+  "hardware_audit": {
+    "passed": false,
+    "status": "cpu_prototype_not_altai_ready",
+    "altai_spec_exported": true,
+    "report": "hardware_audit.json",
+    "native_float_passed": false,
+    "quantized_export_passed": true,
+    "quantized_export_status": "altai_hardware_ready"
+  },
+  "physical_altai_validation": "not_performed",
+  "no_numpy_or_torch_weight_updates": true,
+  "total_seconds": 129.46165711499634,
+  "artifacts": {
+    "initial_weights": "knp_initial_weights.npz",
+    "final_weights": "knp_final_weights.npz",
+    "weight_history": "weight_history.npz",
+    "training_log": "knp_training_log.jsonl",
+    "metrics": [
+      "train_metrics.json",
+      "cal_metrics.json",
+      "val_metrics.json",
+      "test_metrics.json"
+    ],
+    "verification": "verification.json",
+    "reset_check": "reset_check.json",
+    "hardware_audit": "hardware_audit.json",
+    "stage3_memory_assessment": "stage3_memory_assessment.json",
+    "memory_source": "memory_source.json",
+    "direct_skip": "direct_skip.json",
+    "hidden_source": "hidden_source.json",
+    "hidden_weight_history": null,
+    "hidden_training_log": null
+  },
+  "altai_export": {
+    "spec": "altai_spec.npz",
+    "hardware_audit_passed": true,
+    "audit_report": "altai_spec_audit.json",
+    "quantization_report": "quantization_report.json",
+    "quantized_metrics": "quantized_metrics.json",
+    "quantized_verification": "quantized_verification.json"
+  }
+}
