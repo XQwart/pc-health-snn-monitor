@@ -68,7 +68,7 @@ def eligible(cm, baseline):
     )
 
 
-def tune(x, y, params):
+def tune(x, y, params, *, make_table=threshold_table):
     w, t, b, u, cuts, gains = params
     before = [int(u[0]), int(u[10]), int(cuts[0])]
     np.testing.assert_array_equal(u[:20], np.repeat(before[:2], 10))
@@ -88,7 +88,7 @@ def tune(x, y, params):
     for j in (0, 10):
         weights = b[:, j : j + 10]
         tables.append(
-            threshold_table(x.astype(np.int32) @ weights, weights, before[j // 10])
+            make_table(x.astype(np.int32) @ weights, weights, before[j // 10])
         )
     # Prefer the nearest cut in a plateau. Original thresholds come first.
     order = np.argsort(np.abs(CUTS - before[2]), kind="stable")
