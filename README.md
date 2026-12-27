@@ -4,6 +4,8 @@
 
 Лидер временной кросс-валидации — Soft WTA с совместным подбором Heating и Strong, Macro-F1 **0,3896 ± 0,0081** на трёх фолдах и трёх seed. Независимый апрельский тест закрыт.
 
+[Joint Gain на трёх признаках M100](runs/m100_three_joint/report.md) · [Граф KNP и параметры](runs/m100_three_joint/)
+
 [История ранних экспериментов KNP](docs/knp_handoff.md) · [Сводная таблица и проверка на 10 инициализациях](runs/specialist_seeds_full/report.md)
 
 [Классификаторы KNP и повтор экспериментов](docs/homeostatic_global_wta.md) · [Итоговое сравнение Homeostatic Competitive Hidden + Global WTA](runs/homeostatic256_full/report.md)
