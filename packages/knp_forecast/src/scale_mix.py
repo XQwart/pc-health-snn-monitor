@@ -39,7 +39,7 @@ def pick(scores):
     return max(range(len(scores)), key=lambda i: (scores[i], ALPHAS[i]))
 
 
-def fit(train, root, r):
+def fit(train, root, r, *, fixed_centers=False):
     src = MIX / r
     out = root / r
     out.mkdir(parents=True)
@@ -56,8 +56,16 @@ def fit(train, root, r):
     scores = []
     candidates = []
     audits = []
+    if fixed_centers:
+        from fixed_mix import project
+
+        original = quantize(weights, mask, 1.0)
     for alpha in ALPHAS:
-        w = quantize(weights, mask, alpha)
+        w = (
+            project(original, alpha)
+            if fixed_centers
+            else quantize(weights, mask, alpha)
+        )
         t = calibrate(x, w, y, TICKS)
         graph = graph_spec(w, t)
         audit = ah.audit_altai_network(graph)
@@ -92,6 +100,7 @@ def fit(train, root, r):
         out / "model.json",
         {
             "epoch": epoch,
+            "fixed_centers": fixed_centers,
             "cal_macro": scores,
             "alphas": ALPHAS,
             "selected_alpha": ALPHAS[idx],
@@ -138,11 +147,12 @@ if __name__ == "__main__":
     p.add_argument("--raw", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--stage", choices=["all", "fit", "evaluate"], default="all")
+    p.add_argument("--fixed-centers", action="store_true")
     args = p.parse_args()
     if args.stage != "evaluate":
         train = load_split(args.raw, "train")
         for run in RUNS:
-            fit(train, args.output, run)
+            fit(train, args.output, run, fixed_centers=args.fixed_centers)
     if args.stage != "fit":
         for run in RUNS:
             evaluate(args.raw, args.output, run)

@@ -34,17 +34,63 @@ def measure(d):
     current = compare(d | {"skip": d["scaled"], "votes": d["scaled_votes"]})
     result["scaled"] = current["skip"]
     result["scaled_changes"] = {k: current[k] for k in result["random_changes"]}
+    if "joint" in d:
+        result["joint"] = compare(d | {"skip": d["joint"], "votes": d["joint_votes"]})[
+            "skip"
+        ]
     for key in GRID:
         result[key] = summary(d[key], d["y"])
     return result
 
 
+def audit_fixed(root, r):
+    from fixed_mix import DIRECT, project
+
+    with (
+        np.load(MIX / r / "parameters.npz") as old,
+        np.load(root / r / "grid.npz") as grid,
+    ):
+        original = old["weights"]
+        np.testing.assert_array_equal(grid["alphas"], ALPHAS)
+        rows = []
+        for a, w in zip(ALPHAS, grid["weights"], strict=True):
+            np.testing.assert_array_equal(w, project(original, a))
+            if (
+                w.dtype != original.dtype
+                or w[:DIRECT].tobytes() != original[:DIRECT].tobytes()
+            ):
+                raise ValueError("non-direct weights changed")
+            rows.append(
+                {
+                    "alpha": a,
+                    "active": int(np.count_nonzero(w[DIRECT:])),
+                    "ratio": float(
+                        np.abs(w[DIRECT:]).sum() / np.abs(original[DIRECT:]).sum()
+                    ),
+                }
+            )
+        return rows
+
+
 def report(root):
+    fixed = json.loads((root / RUNS[0] / "model.json").read_text()).get(
+        "fixed_centers", False
+    )
+    names = (*MODELS, "joint", "scaled") if fixed else NAMES
+    labels = (
+        (*LABELS, "Общие центры с пересчётом", "Фиксированные центры")
+        if fixed
+        else (*LABELS, "α по cal")
+    )
+    stats = {}
+
     rows = {}
     blocks = []
     choices = {}
     lines = [
-        "# Масштаб прямых связей в модели 16 + 16",
+        "# Фиксированные центры для прямых связей 16 + 16"
+        if fixed
+        else "# Масштаб прямых связей в модели 16 + 16",
         "",
         "## Выбор α на cal",
         "",
@@ -55,6 +101,10 @@ def report(root):
     ]
     for r in RUNS:
         model = json.loads((root / r / "model.json").read_text())
+        if model.get("fixed_centers", False) != fixed:
+            raise ValueError("mixed protocols")
+        if fixed:
+            stats[r] = audit_fixed(root, r)
         scores = model["cal_macro"]
         idx = pick(scores)
         alpha = ALPHAS[idx]
@@ -68,6 +118,14 @@ def report(root):
         )
         for split in ["val", "test"] if r.startswith("f60") else ["val"]:
             d = load(root, r, split, idx)
+            if fixed:
+                with np.load(
+                    Path("runs/encoder_mix_alpha") / r / f"{split}_predictions.npz"
+                ) as old:
+                    for k in ("timestamps", "y"):
+                        np.testing.assert_array_equal(old[k], d[k])
+                    d["joint"] = old["scaled"]
+                    d["joint_votes"] = old["votes"]
             if split == "val" and r.endswith("seed0"):
                 blocks.append(d)
             rows[f"{r} {split}"] = measure(d)
@@ -77,30 +135,30 @@ def report(root):
     val = measure(pooled)
     tests = [d for name, d in rows.items() if name.endswith("test")]
     means = {
-        k: float(np.mean([d[k]["macro_f1"] for d in tests])) for k in (*NAMES, *GRID)
+        k: float(np.mean([d[k]["macro_f1"] for d in tests])) for k in (*names, *GRID)
     }
     lines.extend(
         [
             "",
             "## Сравнение Macro-F1 по пяти классам",
             "",
-            "| Отрезок | База | Случайные | Отбор | 16 + 16 | α по cal | Δ к 16 + 16 |",
-            "|---|---:|---:|---:|---:|---:|---:|",
+            "| Отрезок | " + " | ".join(labels) + " | Δ к 16 + 16 |",
+            "|---|" + "---:|" * (len(names) + 1),
         ]
     )
 
     def row(name, s):
         lines.append(
             f"| {name} | "
-            + " | ".join(f"{s[k]:.6f}" for k in NAMES)
+            + " | ".join(f"{s[k]:.6f}" for k in names)
             + f" | {s['scaled'] - s['skip']:+.6f} |"
         )
 
     for name, d in rows.items():
-        row(name, {k: d[k]["macro_f1"] for k in NAMES})
-    row("Общая val", {k: val[k]["macro_f1"] for k in NAMES})
+        row(name, {k: d[k]["macro_f1"] for k in names})
+    row("Общая val", {k: val[k]["macro_f1"] for k in names})
     row("Средний test", means)
-    ci = paired_interval(blocks, NAMES)
+    ci = paired_interval(blocks, names)
     lines.extend(
         [
             "",
@@ -110,7 +168,7 @@ def report(root):
             "|---|---:|---:|---:|---:|",
         ]
     )
-    for k, label in zip(NAMES, (*LABELS, "α по cal")):
+    for k, label in zip(names, labels):
         z = val[k]
         cells = [
             " / ".join(str(z[t][m]) for m in ("tp", "fp", "fn")) for t in ("3", "4")
@@ -142,13 +200,33 @@ def report(root):
             "",
         ]
     )
-    for k, label in zip(MODELS, LABELS):
+    for k, label in zip(names[:-1], labels[:-1]):
         lo, hi = ci[k]
         lines.append(f"- {label} — от {lo:+.6f} до {hi:+.6f}.")
-    lines.extend(["", "[Протокол и выводы](../../docs/encoder_mix_alpha.md)"])
+    if fixed:
+        lines.extend(
+            [
+                "",
+                "## Прямые веса после округления",
+                "",
+                "В ячейках указаны число ненулевых прямых весов из 1 600 и доля исходной суммы их модулей. Все остальные веса совпали побитно.",
+                "",
+                "| Запуск | 0 | 0,25 | 0,5 | 0,75 | 1 |",
+                "|---|---:|---:|---:|---:|---:|",
+            ]
+        )
+        for r, entries in stats.items():
+            lines.append(
+                f"| {r} | "
+                + " | ".join(f"{e['active']} / {e['ratio']:.1%}" for e in entries)
+                + " |"
+            )
+    doc = "encoder_mix_fixed" if fixed else "encoder_mix_alpha"
+    lines.extend(["", f"[Протокол и выводы](../../docs/{doc}.md)"])
     dump(
         root / "comparison.json",
         {
+            **({"direct_weights": stats} if fixed else {}),
             "selected": choices,
             "by_run": rows,
             "pooled": val,
