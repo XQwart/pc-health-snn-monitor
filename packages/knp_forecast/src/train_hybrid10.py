@@ -96,6 +96,7 @@ def train_teacher(
     alternate_memory=None,
     epoch_indices=None,
     quantize_between_epochs=False,
+    direct_range=None,
 ):
     if (
         epochs < 1
@@ -133,12 +134,25 @@ def train_teacher(
         or initial[~mask].any()
     ):
         raise ValueError("invalid ticks, weights or connectivity")
+    if direct_range is not None:
+        start_row, gain = direct_range
+        if (
+            not (0 < gain <= 1 and 0 <= start_row < len(initial))
+            or any(x is not None for x in (alternate_memory, epoch_indices, reward_fn))
+            or quantize_between_epochs
+        ):
+            raise ValueError("direct gain requires fixed replay and float weights")
+        initial = initial.copy()
+        initial[start_row:] *= gain
     np.savez_compressed(out / "initial.npz", weights=initial, head_mask=mask)
     log = []
     with tempfile.TemporaryDirectory() as temp:
         wd = Path(temp)
         if reward_fn is None and epoch_indices is None:
             prepare(wd, source, memory, teacher, mask, ticks)
+            if direct_range is not None:
+                with (wd / "config.txt").open("a") as config:
+                    config.write(f"direct_start {start_row}\ndirect_gain {gain}\n")
         if alternate_memory is not None:
             # Only the replay file changes. Targets, mask and teacher rates stay fixed.
             alt = wd / "alternate"
@@ -167,7 +181,7 @@ def train_teacher(
             start = time.monotonic()
             run_helper(
                 [
-                    "train-epoch",
+                    "train-epoch" if direct_range is None else "train-epoch-direct",
                     wd,
                     wd / "in.f32",
                     replay / "train.txt",
@@ -197,6 +211,13 @@ def train_teacher(
                 "matched_relays": True,
                 "final_teacher_reset": True,
             }
+            if direct_range is not None:
+                row["direct_max_abs"] = float(np.abs(weights[start_row:]).max())
+                row["direct_changed"] = int(
+                    np.count_nonzero(weights[start_row:] != previous[start_row:])
+                )
+                if row["direct_max_abs"] > gain + 1e-6:
+                    raise RuntimeError("direct weight outside normalized gain range")
             if reward_fn is not None:
                 row["reward_counts"] = reward.sum(0).tolist()
             if alternate_memory is not None:
@@ -226,6 +247,11 @@ def train_teacher(
     (out / "training.json").write_text(
         json.dumps(
             {
+                **(
+                    {"direct_start": start_row, "direct_gain": gain}
+                    if direct_range is not None
+                    else {}
+                ),
                 "seed": seed,
                 "from_scratch": True,
                 "ticks": ticks,

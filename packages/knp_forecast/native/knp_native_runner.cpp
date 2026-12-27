@@ -200,6 +200,8 @@ struct Config
     int dopamine_plasticity_period = 10;
     int dopamine_plasticity_time = 10;
     double d_u = 0.0;
+    int direct_start = -1;
+    double direct_gain = 1.0;
     double w_min = -4.0;
     double w_max = 4.0;
     double stability = 0.0;
@@ -256,6 +258,11 @@ Config parse_config(const std::string &path)
     c.dopamine_plasticity_period = cfg_int(cfg, "dopamine_plasticity_period", 10);
     c.dopamine_plasticity_time = cfg_int(cfg, "dopamine_plasticity_time", 10);
     c.d_u = cfg_double(cfg, "d_u", 0.0);
+    c.direct_start = cfg_int(cfg, "direct_start", -1);
+    c.direct_gain = cfg_double(cfg, "direct_gain", 1.0);
+    if (!(c.direct_gain > 0 && c.direct_gain <= 1) ||
+        (c.direct_gain != 1 && (c.direct_start < 0 || c.direct_start >= c.n_memory || c.n_hidden)))
+        throw std::runtime_error("invalid direct input range or gain");
     c.w_min = cfg_double(cfg, "w_min", -4.0);
     c.w_max = cfg_double(cfg, "w_max", 4.0);
     c.stability = cfg_double(cfg, "stability", 0.0);
@@ -694,8 +701,15 @@ PassResult run_sequence(const Workdir &wd, const std::vector<float> &weights_in,
             const int pre = static_cast<int>(idx / cfg.n_outputs);
             const int post = static_cast<int>(idx % cfg.n_outputs);
             p.weight_ = weights_in[static_cast<size_t>(pre) * cfg.n_outputs + post];
+            // Input weights already include the gain. Restore resource from the
+            // actual per-edge bounds without applying the gain again each epoch.
+            if (cfg.direct_start >= 0 && pre >= cfg.direct_start)
+            {
+                p.rule_.w_min_ *= static_cast<float>(cfg.direct_gain);
+                p.rule_.w_max_ *= static_cast<float>(cfg.direct_gain);
+            }
             p.rule_.synaptic_resource_ =
-                resource_from_weight(p.weight_, static_cast<float>(cfg.w_min), static_cast<float>(cfg.w_max));
+                resource_from_weight(p.weight_, p.rule_.w_min_, p.rule_.w_max_);
             return std::make_tuple(p, pre, post);
         },
         n_plastic);
@@ -1197,10 +1211,11 @@ int main(int argc, char **argv)
             if (argc < 4) throw std::runtime_error("probe needs <report.json> <backend.so>");
             return run_probe(argv[2], argv[3]);
         }
-        if (mode == "train-epoch")
+        if (mode == "train-epoch" || mode == "train-epoch-direct")
         {
             if (argc < 7) throw std::runtime_error("train-epoch needs workdir, weights_in, events, weights_out, spikes_out");
             const Workdir wd = load_workdir(argv[2]);
+            if (mode == "train-epoch-direct" && wd.cfg.direct_start < 0) throw std::runtime_error("missing direct_start");
             const int plastic_pre = wd.cfg.n_hidden > 0 ? wd.cfg.n_hidden : wd.cfg.n_memory;
             const auto weights = read_weights(argv[3], plastic_pre, wd.cfg.n_outputs);
             const auto skip_weights = read_skip_weights_for(argv[3], wd);
