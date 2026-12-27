@@ -68,28 +68,31 @@ def eligible(cm, baseline):
     )
 
 
-def tune(x, y, params, *, make_table=threshold_table):
+def tune(x, y, params, *, make_table=threshold_table, node=0):
+    """Tune one binary specialist while scoring the complete Soft output."""
+    if not 0 <= node < 4:
+        raise ValueError("invalid specialist")
+    start = node * 20
+    group = slice(start, start + 20)
     w, t, b, u, cuts, gains = params
-    before = [int(u[0]), int(u[10]), int(cuts[0])]
-    np.testing.assert_array_equal(u[:20], np.repeat(before[:2], 10))
+    before = [int(u[start]), int(u[start + 10]), int(cuts[node])]
+    np.testing.assert_array_equal(u[group], np.repeat(before[:2], 10))
     v = votes(x, w, t)
     diff = margins(x, b, u)
     bits = diff >= cuts
     base = scores(v, bits, gains).argmax(1)
-    bits[:, 0] = False
+    bits[:, node] = False
     off = scores(v, bits, gains).argmax(1)
-    bits[:, 0] = True
+    bits[:, node] = True
     on = scores(v, bits, gains).argmax(1)
     blocks = block_ids(len(y))
     old = np.bincount(
         25 * blocks + 5 * y.astype(int) + base, minlength=25 * BLOCKS
     ).reshape(BLOCKS, 5, 5)
     tables = []
-    for j in (0, 10):
+    for side, j in enumerate((start, start + 10)):
         weights = b[:, j : j + 10]
-        tables.append(
-            make_table(x.astype(np.int32) @ weights, weights, before[j // 10])
-        )
+        tables.append(make_table(x.astype(np.int32) @ weights, weights, before[side]))
     # Prefer the nearest cut in a plateau. Original thresholds come first.
     order = np.argsort(np.abs(CUTS - before[2]), kind="stable")
     best = macro(old).mean()
@@ -110,8 +113,8 @@ def tune(x, y, params, *, make_table=threshold_table):
                 chosen = [left, right, int(CUTS[idx])]
                 best_cm = cm[idx]
     new_u, new_cuts = u.copy(), cuts.copy()
-    new_u[:20] = np.repeat(chosen[:2], 10)
-    new_cuts[0] = chosen[2]
+    new_u[group] = np.repeat(chosen[:2], 10)
+    new_cuts[node] = chosen[2]
     selected = scores(v, margins(x, b, new_u) >= new_cuts, gains).argmax(1)
     report = summary(selected, y)
     np.testing.assert_array_equal(best_cm.sum(0), report["confusion_matrix"])
