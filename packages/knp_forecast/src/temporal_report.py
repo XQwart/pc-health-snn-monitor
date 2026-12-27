@@ -12,7 +12,7 @@ from temporal_coverage import utc
 from temporal_cv import FOLDS, MODELS, OUT, SEEDS
 
 
-def collect(raw, root):
+def collect(raw, root, models=MODELS):
     periods = {}
     data = []
     last = -1
@@ -28,10 +28,10 @@ def collect(raw, root):
             with np.load(root / fold / f"seed{seed}" / "val.npz") as z:
                 np.testing.assert_array_equal(ts, z["ts"])
                 np.testing.assert_array_equal(y, z["y"])
-                pred.append(np.stack([z[k] for k in MODELS]))
+                pred.append(np.stack([z[k] for k in models]))
         pred = np.stack(pred)
         if (
-            pred.shape != (len(SEEDS), len(MODELS), len(y))
+            pred.shape != (len(SEEDS), len(models), len(y))
             or not np.isin(pred, range(5)).all()
         ):
             raise ValueError("invalid predictions")
@@ -45,9 +45,9 @@ def collect(raw, root):
     return periods, data
 
 
-def intervals(data, n=3000):
+def intervals(data, n=3000, reference=0):
     rng = np.random.default_rng(42)
-    draws = np.zeros((n, len(SEEDS), len(MODELS), 25), dtype=np.int32)
+    draws = np.zeros((n, len(SEEDS), data[0][1].shape[1], 25), dtype=np.int32)
     for y, pred in data:
         ids = 5 * y + pred
         blocks = np.stack(
@@ -70,15 +70,15 @@ def intervals(data, n=3000):
         .mean(-1)
         .mean(1)
     )
-    return np.percentile(f1 - f1[:, [0]], [2.5, 97.5], axis=0).T.tolist()
+    return np.percentile(f1 - f1[:, [reference]], [2.5, 97.5], axis=0).T.tolist()
 
 
-def compare(data):
+def compare(data, models=MODELS):
     ci = intervals(data)
     scores = {}
     truth = np.concatenate([y for y, _ in data])
     preds = np.concatenate([p for _, p in data], axis=-1)
-    for i, name in enumerate(MODELS):
+    for i, name in enumerate(models):
         per_fold = np.array(
             [[summary(p[s, i], y)["macro_f1"] for s in SEEDS] for y, p in data]
         )
