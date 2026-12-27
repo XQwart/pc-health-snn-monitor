@@ -122,7 +122,18 @@ def evaluate(raw, r):
         ref = scores(
             votes(features, w, t), margins(features, b, u) >= cuts, gains
         ).argmax(1)
-        graph = soft_spec(np.column_stack([w, b]), np.r_[t, u], cuts, gains)
+        graph = soft_spec(
+            np.column_stack([w, b]), np.r_[t, u], cuts, gains, partitioned=True
+        )
+        print(
+            r,
+            name,
+            "input lines",
+            graph.n_inputs,
+            "max fan-in",
+            np.bincount(graph.projections[0].post).max(),
+            flush=True,
+        )
         pred = infer(graph, features)
         np.testing.assert_array_equal(pred, ref)
         save(r, name, ts, y, pred)
