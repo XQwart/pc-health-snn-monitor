@@ -1,0 +1,213 @@
+--- a/backend/app/schemas/telemetry_schemas.py
++++ b/backend/app/schemas/telemetry_schemas.py
+@@ -66,6 +66,7 @@
+     filled_fields: list[str] = Field(default_factory=list)
+     cpu_temp_base_c: FiniteFloat | None = None
+     gpu_temp_base_c: FiniteFloat | None = None
++    predicted_heating_class: int | None = Field(default=None, ge=0, le=4)
+     predicted_cpu_temp_c: FiniteFloat | None = None
+     predicted_gpu_temp_c: FiniteFloat | None = None
+     residual_cpu_c: FiniteFloat | None = None
+@@ -77,6 +78,7 @@
+
+
+ class ForecastOut(ResponseModel):
++    heating_class: int | None = Field(default=None, ge=0, le=4)
+     timestamp: str
+     target_timestamp: str
+     pred_cpu_temp_c: FiniteFloat | None = None
+--- a/backend/app/services/knp_client.py
++++ b/backend/app/services/knp_client.py
+@@ -64,6 +64,7 @@
+     device_id: str
+     timestamp: str
+     target_timestamp: str
++    heating_class: int = Field(ge=0, le=4)
+     pred_cpu_temp_c: FiniteFloat | None = None
+     pred_gpu_temp_c: FiniteFloat | None = None
+     model_name: str = ModelIdEnum.KNP_SNN.value
+@@ -195,6 +196,7 @@
+         return ForecastOut(
+             timestamp=ts_iso,
+             target_timestamp=target_iso,
++            heating_class=payload.heating_class,
+             pred_cpu_temp_c=payload.pred_cpu_temp_c,
+             pred_gpu_temp_c=payload.pred_gpu_temp_c,
+             lower_bound_c=lower_bound,
+--- a/backend/app/services/session_runner.py
++++ b/backend/app/services/session_runner.py
+@@ -218,6 +218,7 @@
+             )
+             finalized = draft_minute.model_copy(
+                 update={
++                    "predicted_heating_class": prev_fc.heating_class if prev_fc else None,
+                     "health_status": eval_result.health.status,
+                     "reasons": list(eval_result.health.reasons),
+                 }
+--- a/backend/app/services/system_service.py
++++ b/backend/app/services/system_service.py
+@@ -42,8 +42,8 @@
+
+ _PERSISTENCE_MODEL_NAME: str = "Persistence"
+ _PERSISTENCE_DESCRIPTION: str = "Последняя минутная температура"
+-_KNP_MODEL_NAME: str = "KNP SNN"
+-_KNP_DESCRIPTION: str = "Внешний сервис прогноза"
++_KNP_MODEL_NAME: str = "Joint Gain · KNP"
++_KNP_DESCRIPTION: str = "Класс нагрева CPU на следующую минуту"
+ _BUILTIN_IMPORT_SOURCES: tuple[str, ...] = ("auto", "unified")
+ _PROBE_ERRORS: tuple[type[Exception], ...] = (
+     OSError,
+--- a/frontend/js/api/mappers.js
++++ b/frontend/js/api/mappers.js
+@@ -111,6 +111,7 @@
+     cpuTemp: toFiniteOrNull(dto.cpu_temp_c),
+     cpuTempMax: toFiniteOrNull(dto.cpu_temp_max_c),
+     predictedTemp: toFiniteOrNull(dto.predicted_cpu_temp_c),
++    predictedHeating: dto.predicted_heating_class ?? null,
+     cpuUtil: toFiniteOrNull(dto.cpu_util_pct),
+     memUsed: toFiniteOrNull(dto.mem_used_pct),
+     gpuTemp,
+@@ -163,6 +164,7 @@
+     gpuTemp: toFiniteOrNull(dto.pred_gpu_temp_c),
+     lowerBound: toFiniteOrNull(dto.lower_bound_c),
+     upperBound: toFiniteOrNull(dto.upper_bound_c),
++    heatingClass: dto.heating_class ?? null,
+     modelName: dto.model_name || 'knp_snn',
+     modelVersion: dto.model_version ?? null,
+     isFallback: Boolean(dto.is_fallback),
+--- a/frontend/js/components/chart.js
++++ b/frontend/js/components/chart.js
+@@ -133,6 +133,7 @@
+
+   const forecastReading = document.createElement('div');
+   forecastReading.className = 'forecast-reading';
++  const heatingRanges = ['< +0,5', '+0,5 … < +1,5', '+1,5 … < +3', '+3 … < +6', '≥ +6'];
+   const fcLbl = document.createElement('span');
+   fcLbl.className = 'summary-label';
+   fcLbl.textContent = 'Прогноз через 1 минуту';
+@@ -354,7 +355,9 @@
+     if (!point.future) {
+       rows.push(['Факт', formatNumber(point.actual, chartModel.unit)]);
+     }
+-    if (chartModel.cpu && state.layers.forecast) {
++    if (chartModel.cpu && Number.isInteger(point.heatingClass)) {
++      rows.push(['Прогноз роста', heatingRanges[point.heatingClass] + ' °C']);
++    } else if (chartModel.cpu && state.layers.forecast && isFiniteNumber(point.predicted)) {
+       rows.push(['Прогноз CPU', formatNumber(point.predicted, '°C')]);
+     }
+     if (
+@@ -407,6 +410,7 @@
+       timestamp: sample.timestamp,
+       actual: sample[field],
+       predicted: cpuTempMode ? sample.predictedTemp : null,
++      heatingClass: sample.predictedHeating,
+       lowerBound: null,
+       upperBound: null,
+       future: false,
+@@ -463,7 +467,7 @@
+       {},
+       svg,
+       cpuTempMode
+-        ? 'Пунктир - прогноз температуры CPU, коридор - допустимое отклонение. Стрелки выбирают точки.'
++        ? 'Стрелки выбирают точки. В подсказке показаны измерение и доступный прогноз.'
+         : 'Фактические измерения выбранного показателя. Стрелки выбирают точки.',
+     );
+
+@@ -885,14 +889,23 @@
+
+     cpuSummary.hidden = !cpuTempMode;
+     curTempSpan.textContent = formatNumber(readings.cpuTemp);
+-    fcTempSpan.textContent = formatNumber(state.forecast?.cpuTemp ?? null);
++    const label = state.forecast?.heatingClass;
++    const joint = state.appMode === 'live' && (Number.isInteger(label) ||
++      (state.activeModel === 'knp_snn' && !state.forecast?.isFallback && state.forecast?.cpuTemp == null));
++    fcLbl.textContent = joint
++      ? 'Рост за 1 минуту' + (Number.isInteger(label) ? ' · класс ' + label : '')
++      : 'Прогноз через 1 минуту';
++    fcTempSpan.textContent = joint ? heatingRanges[label] ?? '—' : formatNumber(state.forecast?.cpuTemp ?? null);
++    fcStrong.style.fontSize = joint ? 'clamp(20px, 2.2vw, 29px)' : '';
++    fcStrong.style.color = joint ? (label >= 3 ? 'var(--color-warning)' : 'var(--color-accent)') : '';
++    if (joint && cpuTempMode) periodP.textContent = 'Средняя температура ядер и прогноз класса нагрева на минуту вперёд';
+
+     dateText.textContent = formatDateTime(latest?.timestamp ?? null, tz);
+     tzText.textContent = formatTimezoneLabel(tz);
+
+     /* Legend visibility & states */
+-    forecastChip.btn.hidden = !cpuTempMode;
+-    bandChip.btn.hidden = !cpuTempMode;
++    forecastChip.btn.hidden = !cpuTempMode || joint;
++    bandChip.btn.hidden = !cpuTempMode || joint;
+     critChip.btn.hidden = !cpuTempMode;
+     warnChip.btn.hidden = !cpuTempMode;
+
+--- a/frontend/js/components/controls.js
++++ b/frontend/js/components/controls.js
+@@ -62,7 +62,7 @@
+
+   function render(state) {
+     const { status, pairs_collected, min_pairs_required } = state.calibration ?? {};
+-    const calibrationText = status
++    const calibrationText = state.activeModel === 'persistence' && status
+       ? ` · Калибровка: ${CALIBRATION_LABELS[status] ?? status} (${pairs_collected}/${min_pairs_required} пар)`
+       : '';
+     // At high replay speeds, ticks arrive faster than a user can operate a replaced control.
+--- a/frontend/js/components/metrics.js
++++ b/frontend/js/components/metrics.js
+@@ -111,6 +111,9 @@
+     noteText.textContent = cpuTempMode
+       ? 'Полоса показывает допустимое отклонение от пунктирной линии прогноза CPU. Факт может выходить за её пределы. Наведите на график или используйте стрелки для сравнения точек.'
+       : 'На графике показаны фактические минутные измерения выбранного компонента. Наведите на график для просмотра значений.';
++    if (cpuTempMode && state.appMode === 'live' && (state.forecast?.modelName ?? state.activeModel) === 'knp_snn') {
++      noteText.textContent = 'Joint Gain прогнозирует изменение температуры CPU за следующую минуту. Класс 0 включает охлаждение. Наведите на точку, чтобы сравнить факт с предыдущим прогнозом.';
++    }
+     footnote.append(iconSvg('i-info'), noteText);
+
+     container.append(header, dl, footnote);
+--- a/frontend/js/components/topbar.js
++++ b/frontend/js/components/topbar.js
+@@ -68,9 +68,11 @@
+
+       const lastForecast = state.forecast;
+       const model = lastForecast?.modelName ?? state.activeModel;
+-      const modelText =
++      const waiting = state.activeModel === 'knp_snn' && model === 'persistence' &&
++        !lastForecast?.isFallback && lastForecast?.cpuTemp == null;
++      const modelText = waiting ? 'Ожидание температуры CPU' :
+         model === 'knp_snn'
+-          ? 'Модель: KNP SNN'
++          ? 'Joint Gain · KNP'
+           : model === 'persistence'
+             ? `Модель: Persistence${lastForecast?.isFallback ? ' (резерв)' : ''}`
+             : `Модель: ${model}`;
+--- a/frontend/js/main.js
++++ b/frontend/js/main.js
+@@ -85,9 +85,13 @@
+       }
+     }
+
++    if (announcement && !latest) announcement.textContent = '';
+     if (announcement && latest) {
+       const label = STATUS_LABELS[state.evaluation?.state] || 'Нет данных';
+-      announcement.textContent = `${label}. Температура CPU ${formatNumber(latest.cpuTemp, '°C')}. Прогноз ${formatNumber(state.forecast?.cpuTemp ?? null, '°C')}.`;
++      const forecast = Number.isInteger(state.forecast?.heatingClass)
++        ? 'Прогноз роста за минуту, класс ' + state.forecast.heatingClass
++        : 'Прогноз ' + formatNumber(state.forecast?.cpuTemp ?? null, '°C');
++      announcement.textContent = `${label}. Температура CPU ${formatNumber(latest.cpuTemp, '°C')}. ${forecast}.`;
+     }
+   }
+
+--- a/frontend/js/state/store.js
++++ b/frontend/js/state/store.js
+@@ -80,10 +80,10 @@
+     progress: null,
+     activeModel: 'demo_snn',
+     knpConnected: false,
+-    selectedModel: 'auto',
++    selectedModel: 'knp_snn',
+     models: [],
+     recordings: [],
+-    selectedRecordingId: '',
++    selectedRecordingId: 'rec_pc2_demo_20261207',
+     calibration: null,
+
+     device: initialDemo.device,

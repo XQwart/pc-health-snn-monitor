@@ -29,6 +29,11 @@ class Predictor:
 
     def update(self, cpu_temp_c, cpu_util_pct, mem_used_pct):
         """Pass None or NaN for missing measurements. Return next-minute class 0..4."""
+        spikes = self.update_memory(cpu_temp_c, cpu_util_pct, mem_used_pct)
+        return int(self.lookup[spikes @ (1 << np.arange(12))])
+
+    def update_memory(self, cpu_temp_c, cpu_util_pct, mem_used_pct):
+        """Advance the 12 Memory neurons for an external KNP readout."""
         current = np.array([cpu_temp_c, cpu_util_pct, mem_used_pct], dtype=float)
         current[~np.isfinite(current)] = np.nan
         current[0] -= self.base
@@ -45,4 +50,4 @@ class Predictor:
         spikes = self.v >= 1
         self.v[spikes] = 0
         np.maximum(self.v, -32767, out=self.v)
-        return int(self.lookup[spikes @ (1 << np.arange(12))])
+        return spikes

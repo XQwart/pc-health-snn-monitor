@@ -1,0 +1,44 @@
+name: knp-joint-demo
+services:
+  knp-inference:
+    image: knp-new-knp-inference:latest
+    pull_policy: never
+    working_dir: /app
+    command: ["python", "-m", "uvicorn", "joint_server:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]
+    environment:
+      KNP_MODEL_DIR: /model
+    volumes:
+      - ./runs/m100_three_joint:/model:ro
+      - ./packages/knp_forecast/src/predict_m100_three.py:/app/predict_m100_three.py:ro
+      - ./knp_inference/joint_server.py:/app/joint_server.py:ro
+      - ./knp_inference/inference_server.py:/app/inference_server.py:ro
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 5
+
+  backend:
+    image: knp-new-backend:latest
+    pull_policy: never
+    depends_on:
+      knp-inference:
+        condition: service_healthy
+    environment:
+      KNP_BASE_URL: http://knp-inference:8001
+    volumes:
+      - ./build/joint-demo/backend/app:/app/backend/app:ro
+      - ./build/joint-demo/frontend:/app/frontend:ro
+      - ./data/demo:/app/data/demo:ro
+      - uploads:/app/backend/data/uploads
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4))['knp_connected']"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+volumes:
+  uploads:
