@@ -1,0 +1,10 @@
+{
+  "epoch": 5,
+  "fit_counts": [
+    527,
+    110
+  ],
+  "changed_weights": 1584,
+  "input_lines": 401,
+  "max_fanin": 149
+}
