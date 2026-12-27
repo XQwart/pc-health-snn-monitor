@@ -1,0 +1,2833 @@
+{
+  "windows": 8355,
+  "first": 1584486300000,
+  "last": 1584987540000,
+  "support": [
+    7718,
+    451,
+    76,
+    58,
+    52
+  ],
+  "pool": 96,
+  "min_support": 10,
+  "distinct_channels": 256,
+  "channels": [
+    {
+      "id": 16,
+      "label": "ambient:up>=0.2",
+      "connections": [
+        6,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 17,
+      "label": "ambient:up>=0.2",
+      "connections": [
+        2,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 18,
+      "label": "ambient:up>=0.4",
+      "connections": [
+        4,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 19,
+      "label": "ambient:up>=1",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 20,
+      "label": "ambient:down>=0.2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 21,
+      "label": "ambient:down>=0.2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 22,
+      "label": "ambient:down>=0.4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 23,
+      "label": "ambient:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 36,
+      "label": "dimm0_temp:up>=1",
+      "connections": [
+        1,
+        5,
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 39,
+      "label": "dimm0_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": 51,
+      "label": "dimm10_temp:up>=1",
+      "connections": [
+        4,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 66,
+      "label": "dimm11_temp:up>=1",
+      "connections": [
+        0,
+        6,
+        6,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 81,
+      "label": "dimm12_temp:up>=1",
+      "connections": [
+        2,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 94,
+      "label": "dimm13_temp:up>=1",
+      "connections": [
+        4,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 95,
+      "label": "dimm13_temp:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 106,
+      "label": "dimm14_temp:up>=1",
+      "connections": [
+        5,
+        2,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 118,
+      "label": "dimm15_temp:up>=1",
+      "connections": [
+        4,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 133,
+      "label": "dimm1_temp:up>=1",
+      "connections": [
+        1,
+        0,
+        3,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 136,
+      "label": "dimm1_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 149,
+      "label": "dimm2_temp:up>=1",
+      "connections": [
+        5,
+        3,
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 152,
+      "label": "dimm2_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 164,
+      "label": "dimm3_temp:up>=1",
+      "connections": [
+        5,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 166,
+      "label": "dimm3_temp:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 167,
+      "label": "dimm3_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 179,
+      "label": "dimm4_temp:up>=1",
+      "connections": [
+        2,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 182,
+      "label": "dimm4_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 195,
+      "label": "dimm5_temp:up>=1",
+      "connections": [
+        3,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 196,
+      "label": "dimm5_temp:up>=2",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 211,
+      "label": "dimm6_temp:up>=1",
+      "connections": [
+        4,
+        5,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 226,
+      "label": "dimm7_temp:up>=1",
+      "connections": [
+        4,
+        2,
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 228,
+      "label": "dimm7_temp:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 229,
+      "label": "dimm7_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 240,
+      "label": "dimm8_temp:up>=1",
+      "connections": [
+        6,
+        2,
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 242,
+      "label": "dimm8_temp:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 255,
+      "label": "dimm9_temp:up>=1",
+      "connections": [
+        1,
+        5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 258,
+      "label": "dimm9_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 363,
+      "label": "gpu0_core_temp:up>=1",
+      "connections": [
+        5,
+        3,
+        3,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 364,
+      "label": "gpu0_core_temp:up>=2",
+      "connections": [
+        4,
+        5,
+        2,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 365,
+      "label": "gpu0_core_temp:up>=5",
+      "connections": [
+        3,
+        0,
+        3,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 366,
+      "label": "gpu0_core_temp:up>=13",
+      "connections": [
+        5,
+        0,
+        2,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 379,
+      "label": "gpu0_mem_temp:level@38",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 380,
+      "label": "gpu0_mem_temp:level@58",
+      "connections": [
+        0,
+        5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 381,
+      "label": "gpu0_mem_temp:level@63",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 383,
+      "label": "gpu0_mem_temp:up>=1",
+      "connections": [
+        2,
+        5,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 384,
+      "label": "gpu0_mem_temp:up>=5",
+      "connections": [
+        7,
+        4,
+        1,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 385,
+      "label": "gpu0_mem_temp:up>=13",
+      "connections": [
+        2,
+        0,
+        5,
+        5,
+        0
+      ]
+    },
+    {
+      "id": 401,
+      "label": "gpu1_core_temp:up>=1",
+      "connections": [
+        2,
+        3,
+        4,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 402,
+      "label": "gpu1_core_temp:up>=2",
+      "connections": [
+        3,
+        3,
+        3,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 403,
+      "label": "gpu1_core_temp:up>=5",
+      "connections": [
+        2,
+        4,
+        4,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 404,
+      "label": "gpu1_core_temp:up>=13",
+      "connections": [
+        2,
+        0,
+        3,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 417,
+      "label": "gpu1_mem_temp:level@42",
+      "connections": [
+        0,
+        0,
+        0,
+        5,
+        0
+      ]
+    },
+    {
+      "id": 418,
+      "label": "gpu1_mem_temp:level@63",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 421,
+      "label": "gpu1_mem_temp:up>=1",
+      "connections": [
+        3,
+        3,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 422,
+      "label": "gpu1_mem_temp:up>=6",
+      "connections": [
+        3,
+        0,
+        4,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 423,
+      "label": "gpu1_mem_temp:up>=13",
+      "connections": [
+        5,
+        0,
+        3,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 439,
+      "label": "gpu3_core_temp:up>=1",
+      "connections": [
+        2,
+        1,
+        6,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 440,
+      "label": "gpu3_core_temp:up>=5",
+      "connections": [
+        4,
+        0,
+        2,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 441,
+      "label": "gpu3_core_temp:up>=13",
+      "connections": [
+        5,
+        0,
+        1,
+        7,
+        0
+      ]
+    },
+    {
+      "id": 453,
+      "label": "gpu3_mem_temp:level@38",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 454,
+      "label": "gpu3_mem_temp:level@60",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 455,
+      "label": "gpu3_mem_temp:level@65",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 457,
+      "label": "gpu3_mem_temp:up>=1",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 458,
+      "label": "gpu3_mem_temp:up>=5",
+      "connections": [
+        2,
+        5,
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 459,
+      "label": "gpu3_mem_temp:up>=13",
+      "connections": [
+        2,
+        0,
+        1,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 474,
+      "label": "gpu4_core_temp:level@71",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 475,
+      "label": "gpu4_core_temp:up>=1",
+      "connections": [
+        4,
+        3,
+        5,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 476,
+      "label": "gpu4_core_temp:up>=5",
+      "connections": [
+        5,
+        0,
+        4,
+        6,
+        0
+      ]
+    },
+    {
+      "id": 477,
+      "label": "gpu4_core_temp:up>=12",
+      "connections": [
+        5,
+        0,
+        5,
+        5,
+        0
+      ]
+    },
+    {
+      "id": 489,
+      "label": "gpu4_mem_temp:level@42",
+      "connections": [
+        0,
+        0,
+        0,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 493,
+      "label": "gpu4_mem_temp:up>=1",
+      "connections": [
+        3,
+        3,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 494,
+      "label": "gpu4_mem_temp:up>=6",
+      "connections": [
+        3,
+        0,
+        6,
+        1,
+        0
+      ]
+    },
+    {
+      "id": 495,
+      "label": "gpu4_mem_temp:up>=13",
+      "connections": [
+        3,
+        0,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 509,
+      "label": "p0_core10_temp:level@53",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 512,
+      "label": "p0_core10_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        5,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 514,
+      "label": "p0_core10_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 525,
+      "label": "p0_core11_temp:level@56",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 528,
+      "label": "p0_core11_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        4,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 530,
+      "label": "p0_core11_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 541,
+      "label": "p0_core12_temp:level@57",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 543,
+      "label": "p0_core12_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        8,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 544,
+      "label": "p0_core12_temp:up>=5",
+      "connections": [
+        3,
+        0,
+        2,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 546,
+      "label": "p0_core12_temp:down>=5",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 557,
+      "label": "p0_core13_temp:level@57",
+      "connections": [
+        0,
+        5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 560,
+      "label": "p0_core13_temp:up>=4",
+      "connections": [
+        5,
+        0,
+        5,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 562,
+      "label": "p0_core13_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 573,
+      "label": "p0_core14_temp:level@58",
+      "connections": [
+        0,
+        5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 576,
+      "label": "p0_core14_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        2,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 578,
+      "label": "p0_core14_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 589,
+      "label": "p0_core15_temp:level@56",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 592,
+      "label": "p0_core15_temp:up>=2",
+      "connections": [
+        2,
+        6,
+        2,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 593,
+      "label": "p0_core15_temp:up>=5",
+      "connections": [
+        1,
+        0,
+        3,
+        5,
+        0
+      ]
+    },
+    {
+      "id": 595,
+      "label": "p0_core15_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 610,
+      "label": "p0_core16_temp:up>=2",
+      "connections": [
+        4,
+        3,
+        4,
+        3,
+        2
+      ]
+    },
+    {
+      "id": 611,
+      "label": "p0_core16_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        4,
+        4,
+        3
+      ]
+    },
+    {
+      "id": 613,
+      "label": "p0_core16_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 614,
+      "label": "p0_core16_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 625,
+      "label": "p0_core17_temp:level@56",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 627,
+      "label": "p0_core17_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 628,
+      "label": "p0_core17_temp:up>=4",
+      "connections": [
+        5,
+        0,
+        4,
+        5,
+        0
+      ]
+    },
+    {
+      "id": 630,
+      "label": "p0_core17_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 641,
+      "label": "p0_core18_temp:level@56",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 643,
+      "label": "p0_core18_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 644,
+      "label": "p0_core18_temp:up>=4",
+      "connections": [
+        1,
+        0,
+        5,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 646,
+      "label": "p0_core18_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 657,
+      "label": "p0_core19_temp:level@57",
+      "connections": [
+        0,
+        5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 660,
+      "label": "p0_core19_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        2,
+        7,
+        0
+      ]
+    },
+    {
+      "id": 662,
+      "label": "p0_core19_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 676,
+      "label": "p0_core20_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        4,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 678,
+      "label": "p0_core20_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": 689,
+      "label": "p0_core21_temp:level@58",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 692,
+      "label": "p0_core21_temp:up>=4",
+      "connections": [
+        5,
+        0,
+        3,
+        6,
+        0
+      ]
+    },
+    {
+      "id": 694,
+      "label": "p0_core21_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": 705,
+      "label": "p0_core22_temp:level@57",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 708,
+      "label": "p0_core22_temp:up>=4",
+      "connections": [
+        5,
+        0,
+        3,
+        1,
+        0
+      ]
+    },
+    {
+      "id": 710,
+      "label": "p0_core22_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": 721,
+      "label": "p0_core23_temp:level@55",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 724,
+      "label": "p0_core23_temp:up>=2",
+      "connections": [
+        2,
+        0,
+        4,
+        1,
+        0
+      ]
+    },
+    {
+      "id": 725,
+      "label": "p0_core23_temp:up>=4",
+      "connections": [
+        3,
+        0,
+        0,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 727,
+      "label": "p0_core23_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": 728,
+      "label": "p0_core23_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 739,
+      "label": "p0_core6_temp:level@59",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 742,
+      "label": "p0_core6_temp:up>=2",
+      "connections": [
+        0,
+        1,
+        3,
+        6,
+        3
+      ]
+    },
+    {
+      "id": 743,
+      "label": "p0_core6_temp:up>=5",
+      "connections": [
+        3,
+        0,
+        1,
+        3,
+        4
+      ]
+    },
+    {
+      "id": 746,
+      "label": "p0_core6_temp:down>=5",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": 757,
+      "label": "p0_core7_temp:level@56",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 760,
+      "label": "p0_core7_temp:up>=4",
+      "connections": [
+        2,
+        0,
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 762,
+      "label": "p0_core7_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 777,
+      "label": "p0_mem_power:level@18",
+      "connections": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 789,
+      "label": "p0_power:level@16",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 793,
+      "label": "p0_power:level@30",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": 796,
+      "label": "p0_power:level@120",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 798,
+      "label": "p0_power:up>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 799,
+      "label": "p0_power:up>=6",
+      "connections": [
+        6,
+        0,
+        0,
+        3,
+        4
+      ]
+    },
+    {
+      "id": 800,
+      "label": "p0_power:up>=40",
+      "connections": [
+        1,
+        0,
+        4,
+        2,
+        2
+      ]
+    },
+    {
+      "id": 803,
+      "label": "p0_power:down>=40",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": 816,
+      "label": "p0_vdd_temp:up>=1",
+      "connections": [
+        5,
+        2,
+        5,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 818,
+      "label": "p0_vdd_temp:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 831,
+      "label": "p1_core0_temp:level@57",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 834,
+      "label": "p1_core0_temp:up>=2",
+      "connections": [
+        2,
+        1,
+        3,
+        4,
+        4
+      ]
+    },
+    {
+      "id": 835,
+      "label": "p1_core0_temp:up>=5",
+      "connections": [
+        1,
+        0,
+        4,
+        5,
+        0
+      ]
+    },
+    {
+      "id": 837,
+      "label": "p1_core0_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 850,
+      "label": "p1_core10_temp:level@54",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 852,
+      "label": "p1_core10_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 853,
+      "label": "p1_core10_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        2,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 855,
+      "label": "p1_core10_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 867,
+      "label": "p1_core11_temp:level@53",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 870,
+      "label": "p1_core11_temp:up>=2",
+      "connections": [
+        4,
+        2,
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "id": 871,
+      "label": "p1_core11_temp:up>=4",
+      "connections": [
+        2,
+        0,
+        3,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 873,
+      "label": "p1_core11_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": 874,
+      "label": "p1_core11_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": 879,
+      "label": "p1_core12_temp:level@36",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 883,
+      "label": "p1_core12_temp:level@40",
+      "connections": [
+        0,
+        0,
+        0,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 886,
+      "label": "p1_core12_temp:level@60",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 889,
+      "label": "p1_core12_temp:up>=2",
+      "connections": [
+        7,
+        2,
+        4,
+        2,
+        4
+      ]
+    },
+    {
+      "id": 890,
+      "label": "p1_core12_temp:up>=5",
+      "connections": [
+        4,
+        0,
+        3,
+        4,
+        3
+      ]
+    },
+    {
+      "id": 892,
+      "label": "p1_core12_temp:down>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 893,
+      "label": "p1_core12_temp:down>=5",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 901,
+      "label": "p1_core13_temp:level@39",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 905,
+      "label": "p1_core13_temp:level@56",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 907,
+      "label": "p1_core13_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 908,
+      "label": "p1_core13_temp:up>=4",
+      "connections": [
+        0,
+        0,
+        2,
+        5,
+        3
+      ]
+    },
+    {
+      "id": 910,
+      "label": "p1_core13_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": 922,
+      "label": "p1_core14_temp:level@55",
+      "connections": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 924,
+      "label": "p1_core14_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 925,
+      "label": "p1_core14_temp:up>=4",
+      "connections": [
+        4,
+        0,
+        0,
+        6,
+        3
+      ]
+    },
+    {
+      "id": 927,
+      "label": "p1_core14_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": 936,
+      "label": "p1_core15_temp:level@40",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 939,
+      "label": "p1_core15_temp:level@56",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 941,
+      "label": "p1_core15_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        3,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 942,
+      "label": "p1_core15_temp:up>=4",
+      "connections": [
+        6,
+        0,
+        5,
+        2,
+        5
+      ]
+    },
+    {
+      "id": 944,
+      "label": "p1_core15_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 956,
+      "label": "p1_core18_temp:level@51",
+      "connections": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 958,
+      "label": "p1_core18_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 959,
+      "label": "p1_core18_temp:up>=3",
+      "connections": [
+        4,
+        0,
+        5,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 960,
+      "label": "p1_core18_temp:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 961,
+      "label": "p1_core18_temp:down>=3",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 973,
+      "label": "p1_core19_temp:level@54",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 976,
+      "label": "p1_core19_temp:up>=4",
+      "connections": [
+        2,
+        0,
+        2,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 978,
+      "label": "p1_core19_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "id": 990,
+      "label": "p1_core1_temp:level@55",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 993,
+      "label": "p1_core1_temp:up>=4",
+      "connections": [
+        7,
+        0,
+        2,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 995,
+      "label": "p1_core1_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1007,
+      "label": "p1_core22_temp:level@54",
+      "connections": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1009,
+      "label": "p1_core22_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1010,
+      "label": "p1_core22_temp:up>=4",
+      "connections": [
+        3,
+        0,
+        2,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 1012,
+      "label": "p1_core22_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1022,
+      "label": "p1_core23_temp:level@44",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 1024,
+      "label": "p1_core23_temp:level@54",
+      "connections": [
+        0,
+        6,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1026,
+      "label": "p1_core23_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1027,
+      "label": "p1_core23_temp:up>=2",
+      "connections": [
+        2,
+        0,
+        2,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 1028,
+      "label": "p1_core23_temp:up>=5",
+      "connections": [
+        0,
+        0,
+        0,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 1043,
+      "label": "p1_core2_temp:level@55",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1046,
+      "label": "p1_core2_temp:up>=4",
+      "connections": [
+        5,
+        0,
+        2,
+        5,
+        0
+      ]
+    },
+    {
+      "id": 1048,
+      "label": "p1_core2_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1060,
+      "label": "p1_core3_temp:level@55",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1063,
+      "label": "p1_core3_temp:up>=4",
+      "connections": [
+        3,
+        0,
+        7,
+        6,
+        0
+      ]
+    },
+    {
+      "id": 1065,
+      "label": "p1_core3_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 1077,
+      "label": "p1_core6_temp:level@55",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1079,
+      "label": "p1_core6_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        2,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1080,
+      "label": "p1_core6_temp:up>=4",
+      "connections": [
+        3,
+        0,
+        6,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 1082,
+      "label": "p1_core6_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 1094,
+      "label": "p1_core7_temp:level@54",
+      "connections": [
+        0,
+        5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1096,
+      "label": "p1_core7_temp:up>=1",
+      "connections": [
+        0,
+        0,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1097,
+      "label": "p1_core7_temp:up>=4",
+      "connections": [
+        2,
+        0,
+        3,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 1099,
+      "label": "p1_core7_temp:down>=4",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 1113,
+      "label": "p1_mem_power:level@18",
+      "connections": [
+        0,
+        6,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1129,
+      "label": "p1_power:level@30",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1132,
+      "label": "p1_power:level@114",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1134,
+      "label": "p1_power:up>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        3
+      ]
+    },
+    {
+      "id": 1135,
+      "label": "p1_power:up>=6",
+      "connections": [
+        2,
+        0,
+        0,
+        3,
+        5
+      ]
+    },
+    {
+      "id": 1136,
+      "label": "p1_power:up>=40",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        1
+      ]
+    },
+    {
+      "id": 1139,
+      "label": "p1_power:down>=40",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    },
+    {
+      "id": 1151,
+      "label": "p1_vdd_temp:up>=1",
+      "connections": [
+        5,
+        2,
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "id": 1152,
+      "label": "p1_vdd_temp:up>=3",
+      "connections": [
+        0,
+        0,
+        0,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 1153,
+      "label": "p1_vdd_temp:down>=1",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 1154,
+      "label": "p1_vdd_temp:down>=3",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 1166,
+      "label": "pcie:level@41.4",
+      "connections": [
+        0,
+        8,
+        0,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 1167,
+      "label": "pcie:level@48.3",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1170,
+      "label": "pcie:up>=0.3",
+      "connections": [
+        3,
+        5,
+        6,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1171,
+      "label": "pcie:up>=0.3",
+      "connections": [
+        2,
+        3,
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1172,
+      "label": "pcie:up>=0.9",
+      "connections": [
+        5,
+        2,
+        5,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1173,
+      "label": "pcie:up>=2.4",
+      "connections": [
+        3,
+        5,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1174,
+      "label": "pcie:down>=0.3",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1175,
+      "label": "pcie:down>=0.3",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1180,
+      "label": "ps0_input_power:level@270",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 1184,
+      "label": "ps0_input_power:level@820",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1187,
+      "label": "ps0_input_power:up>=70",
+      "connections": [
+        0,
+        0,
+        0,
+        7,
+        0
+      ]
+    },
+    {
+      "id": 1188,
+      "label": "ps0_input_power:up>=370",
+      "connections": [
+        3,
+        0,
+        0,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 1203,
+      "label": "ps0_output_curre:level@18",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1210,
+      "label": "ps0_output_curre:up>=3",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        2
+      ]
+    },
+    {
+      "id": 1211,
+      "label": "ps0_output_curre:up>=26",
+      "connections": [
+        0,
+        0,
+        0,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 1217,
+      "label": "ps0_output_volta:level@12.2",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 1218,
+      "label": "ps0_output_volta:level@12.3",
+      "connections": [
+        0,
+        2,
+        4,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1221,
+      "label": "ps0_output_volta:down>=0.1",
+      "connections": [
+        0,
+        0,
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "id": 1222,
+      "label": "ps0_output_volta:down>=0.2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1228,
+      "label": "ps1_input_power:level@340",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    },
+    {
+      "id": 1234,
+      "label": "ps1_input_power:up>=70",
+      "connections": [
+        0,
+        0,
+        0,
+        2,
+        3
+      ]
+    },
+    {
+      "id": 1235,
+      "label": "ps1_input_power:up>=390",
+      "connections": [
+        2,
+        0,
+        0,
+        4,
+        0
+      ]
+    },
+    {
+      "id": 1249,
+      "label": "ps1_output_curre:level@21",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        5
+      ]
+    },
+    {
+      "id": 1250,
+      "label": "ps1_output_curre:level@23",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": 1252,
+      "label": "ps1_output_curre:level@57",
+      "connections": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1256,
+      "label": "ps1_output_curre:up>=2",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1257,
+      "label": "ps1_output_curre:up>=3",
+      "connections": [
+        0,
+        0,
+        0,
+        5,
+        3
+      ]
+    },
+    {
+      "id": 1258,
+      "label": "ps1_output_curre:up>=28",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 1263,
+      "label": "ps1_output_volta:level@12.2",
+      "connections": [
+        0,
+        2,
+        3,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1264,
+      "label": "ps1_output_volta:level@12.4",
+      "connections": [
+        0,
+        6,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1267,
+      "label": "ps1_output_volta:down>=0.1",
+      "connections": [
+        0,
+        0,
+        2,
+        2,
+        3
+      ]
+    },
+    {
+      "id": 1268,
+      "label": "ps1_output_volta:down>=0.2",
+      "connections": [
+        2,
+        0,
+        5,
+        4,
+        3
+      ]
+    },
+    {
+      "id": 1269,
+      "label": "total_power:level@380",
+      "connections": [
+        0,
+        0,
+        0,
+        6,
+        3
+      ]
+    },
+    {
+      "id": 1271,
+      "label": "total_power:level@460",
+      "connections": [
+        0,
+        0,
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": 1272,
+      "label": "total_power:level@480",
+      "connections": [
+        0,
+        0,
+        0,
+        0,
+        3
+      ]
+    },
+    {
+      "id": 1274,
+      "label": "total_power:level@1340",
+      "connections": [
+        0,
+        4,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 1277,
+      "label": "total_power:up>=20",
+      "connections": [
+        2,
+        0,
+        0,
+        3,
+        3
+      ]
+    },
+    {
+      "id": 1278,
+      "label": "total_power:up>=60",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        4
+      ]
+    },
+    {
+      "id": 1279,
+      "label": "total_power:up>=420",
+      "connections": [
+        0,
+        0,
+        0,
+        3,
+        0
+      ]
+    },
+    {
+      "id": 1280,
+      "label": "total_power:up>=860",
+      "connections": [
+        0,
+        0,
+        0,
+        4,
+        0
+      ]
+    }
+  ]
+}
