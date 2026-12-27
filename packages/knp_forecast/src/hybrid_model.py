@@ -344,7 +344,7 @@ class HybridAltAINetV2(nn.Module):
 
     def __init__(
         self,
-        code: DeltaOutputCode,
+        code: DeltaOutputCode | None = None,
         window: int = 16,
         emb_dim: int = 16,
         f_m: int = 24,
@@ -357,7 +357,11 @@ class HybridAltAINetV2(nn.Module):
         super().__init__()
         if window < 15:
             raise ValueError("HybridAltAINetV2 требует window >= 15 для каузальных дилатаций (1,2,4)")
-        n_m = len(code.metrics) if n_input_metrics is None else n_input_metrics
+        if n_input_metrics is None:
+            if code is None:
+                raise ValueError("Укажите code или n_input_metrics для CNN v2")
+            n_input_metrics = len(code.metrics)
+        n_m = n_input_metrics
         self.n_metrics = n_m
         self.level_context = level_context
         self.window = int(window)
